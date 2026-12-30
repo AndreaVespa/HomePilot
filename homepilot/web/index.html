@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="homepilot-token" content="__TOKEN__"><title>HomePilot</title><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<header><div><h1>HomePilot<span> 0.1</span></h1><p>Organizza la Home del tuo iPhone, in locale.</p></div><div class="status">Solo lettura</div></header>
+<section class="toolbar" aria-label="Acquisizione"><div class="actions"><button id="usb" class="primary">Leggi iPhone USB</button><button id="demo">Prova demo</button><label class="file">Importa layout<input type="file" id="import" accept=".plist,.json"></label><button id="snapshot" disabled>Salva originale</button></div><p id="status" role="status" aria-live="polite">Collega un iPhone sbloccato oppure prova con dati simulati.</p></section>
+<div class="workspace">
+<section class="pane"><div class="heading"><h2>Home attuale</h2><span id="count" class="muted"></span></div><p class="muted">Seleziona le app da mantenere nella posizione attuale.</p><div id="current" class="empty">Nessun layout acquisito.</div></section>
+<section class="pane"><div class="heading"><h2>Proposta</h2><select id="mode" aria-label="Metodo"><option value="offline">Categorie offline</option><option value="ollama">Ollama · Qwen 3 4B</option></select></div>
+<label for="preference" class="muted">Preferenze per la classificazione AI</label><textarea id="preference" disabled maxlength="500" placeholder="Es. separa le app di lavoro da quelle personali"></textarea>
+<div class="actions"><button id="plan" class="primary" disabled>Genera proposta</button><button id="export" disabled>Esporta proposta</button></div>
+<div id="proposal" class="empty">La proposta comparirà qui.</div></section>
+</div><footer>Il Dock, gli elementi speciali e i dati originali restano preservati. La proposta è concettuale: nessuna icona viene spostata da questa versione.</footer>
+</main><script src="/app.js"></script></body></html>

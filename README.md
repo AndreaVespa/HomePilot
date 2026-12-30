@@ -1,0 +1,61 @@
+# HomePilot — v0.1.0
+
+Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. La versione 0.1 è esclusivamente in lettura: non cambia la Home, non apre app e non invia eventi touch.
+
+## Avvio su Windows
+
+1. Installa Python 3.12 x64 con il Python Launcher da https://www.python.org/downloads/windows/.
+2. Per l'USB, installa Apple Devices dal Microsoft Store. Verifica che il telefono sia riconosciuto dall'app Apple.
+3. Estrai l'intera cartella; avvia `Setup-Windows.cmd` (installa la dipendenza Python fissata nel file requirements).
+4. Avvia `Start-HomePilot.cmd`. Si apre una pagina locale nel browser. La finestra del terminale deve restare aperta. Ctrl+C chiude il servizio.
+5. Premi **Prova demo** per provare le funzioni con dati fittizi, oppure collega via USB un solo iPhone, sbloccalo, autorizza il PC e premi **Leggi iPhone USB**.
+6. Seleziona eventuali app da mantenere fuori dalla riorganizzazione. Scegli Categorie offline oppure Ollama. Genera il piano ed esportalo se desideri conservarlo.
+
+La demo funziona anche senza installare la dipendenza USB, purché Python sia presente. Puoi importare il plist originale o un JSON nel formato SpringBoard `[dock, pagina1, pagina2, ...]`.
+
+## AI locale facoltativa
+
+- Installa Ollama da https://ollama.com/download/windows.
+- Per disabilitare le funzioni cloud, in PowerShell esegui `[Environment]::SetEnvironmentVariable("OLLAMA_NO_CLOUD", "1", "User")` e chiudi completamente Ollama dalla tray, quindi riavvialo.
+- Scarica il modello con `ollama pull qwen3:4b`. Il download iniziale richiede Internet. Su RTX 3060 il modello da 4B è un punto di partenza ragionevole; la velocità effettiva non è ancora misurata.
+- HomePilot cerca esclusivamente il modello scaricato `qwen3:4b` sull'endpoint loopback `127.0.0.1:11434`. Non usa proxy HTTP, rifiuta i redirect, non accetta URL o chiavi API. Le richieste contengono solo nomi e identificatori delle app selezionate e la preferenza di classificazione, controllati in batch.
+- Ollama è un processo separato: HomePilot non può verificare la configurazione di rete del server Ollama. Se desideri isolamento strettamente offline, disconnetti Internet dopo aver scaricato il modello.
+- Il modello propone categorie; il motore verifica identificatori, completezza e categorie. Le preferenze valgono solo per la classificazione nelle categorie disponibili. Nessuna azione arbitraria è eseguita.
+
+## Cosa implementa
+
+- Acquisizione USB tramite pairing Apple già disponibile o richiesta di autorizzazione, `pymobiledevice3` 11.84.0 e `SpringBoardServicesService.get_icon_state(format_version="2")`.
+- Parsing di Dock, pagine e cartelle, protezione degli elementi non riconosciuti, identificativi per occorrenza (anche app duplicate).
+- Salvataggio locale a richiesta del plist originale e della proposta JSON.
+- Classificazione deterministica oppure Qwen 3 4B via Ollama, mantenimento del Dock e delle app selezionate, anteprima cartelle (massimo 9 app per pagina cartella nell'anteprima).
+- Server HTTP su loopback con token per sessione e controllo Host/Origin. Dati del dispositivo conservati in RAM fino alla chiusura o alla nuova acquisizione, nessuna persistenza automatica.
+- Test di regressione e workflow CI Windows.
+
+## Limiti / stato
+
+- Prova del protocollo sul telefono reale ancora da effettuare. Le API della dipendenza sono state verificate nel sorgente del tag v11.84.0; i test USB usano mock.
+- La Home legacy non contiene necessariamente App Library, app nascoste, widget completi, spazi liberi o stato Focus. Non è un backup di ripristino garantito. La proposta è una lista di raggruppamenti, non un piano di pagine fisiche applicabile.
+- Il supporto al mirroring e al controllo HID via CoreDevice è previsto per la fase successiva. Nessun componente di iPhone Link è stato copiato o installato.
+- I nomi delle app possono non essere restituiti; in quel caso mostriamo il loro identificatore. Le regole offline sono euristiche e non conoscono le frequenze d'uso.
+- Le dipendenze devono essere installate sul PC per provare il collegamento. Il modello non è incluso nell'archivio.
+
+## Milestone successive
+
+1. Validare cattura USB su iOS 27 e confrontare il plist con la Home visibile. Verificare anche più dispositivi, widget e cartelle.
+2. Integrare un adattatore CoreDevice/UniversalHID isolato, partendo dal codice open source iPhone Link (GPL-3.0). Stream video e primitive tap, hold, drag con coordinate calibrate; test su iPhone personale esplicitamente autorizzato.
+3. Implementare editor di disposizione e agente locale. L'agente propone un piano strutturato, l'esecutore ne controlla limiti, stato e risultato. Evitare scrittura SpringBoard finché App Library, widget e ripristino non sono validati. Una singola cartella di prova prima delle modifiche estese.
+4. App desktop distribuita con installer dopo validazione, eventuale frontend Tauri.
+
+## Test
+
+```powershell
+py -3.12 -m unittest discover -s tests -v
+```
+
+## Licenza e riferimenti
+
+GPL-3.0. Progetto indipendente da Apple.
+- https://github.com/doronz88/pymobiledevice3/tree/v11.84.0
+- https://github.com/kelvindaniyar/iphone-link/tree/v5.1.0
+- https://github.com/kats1123/homescreen-mcp (limiti del formato legacy e App Library)
+- https://docs.ollama.com/capabilities/structured-outputs
