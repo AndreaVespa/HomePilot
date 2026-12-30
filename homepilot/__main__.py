@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import asyncio, base64, json, plistlib, secrets, threading, webbrowser
 from pathlib import Path
 from .device import read_usb
+from .discovery import discover
 from .layout import parse_layout
 from .planner import build_plan, ollama_assign
 from .sample import DEMO
@@ -56,6 +57,7 @@ class Handler(BaseHTTPRequestHandler):
             body=json.loads(self.rfile.read(length))
             if not isinstance(body,dict): raise ValueError("Richiesta non valida.")
             if self.path=="/api/demo": result=capture(DEMO,"DEMO · dati simulati")
+            elif self.path=="/api/discover": result=asyncio.run(discover())
             elif self.path=="/api/usb": result=capture(asyncio.run(read_usb()),"iPhone USB · lettura reale")
             elif self.path=="/api/import":
                 data=base64.b64decode(body["data"],validate=True)
@@ -87,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
         url=f"http://127.0.0.1:{server.server_port}/"
-        print("HomePilot 0.1.0 · "+url+" (Ctrl+C per chiudere)",flush=True)
+        print("HomePilot 0.1.1 · "+url+" (Ctrl+C per chiudere)",flush=True)
         webbrowser.open(url)
         try: server.serve_forever()
         except KeyboardInterrupt: pass

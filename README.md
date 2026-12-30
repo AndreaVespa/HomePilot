@@ -1,4 +1,4 @@
-# HomePilot — v0.1.0
+# HomePilot — v0.1.1
 
 Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. La versione 0.1 è esclusivamente in lettura: non cambia la Home, non apre app e non invia eventi touch.
 
@@ -59,3 +59,9 @@ GPL-3.0. Progetto indipendente da Apple.
 - https://github.com/kelvindaniyar/iphone-link/tree/v5.1.0
 - https://github.com/kats1123/homescreen-mcp (limiti del formato legacy e App Library)
 - https://docs.ollama.com/capabilities/structured-outputs
+
+## Aggiornamento v0.1.1
+
+Il rilevamento viene eseguito automaticamente all'apertura e può essere ripetuto con il pulsante Rileva di nuovo. Su Windows interroga in sola lettura Apple Mobile Device Service sulla porta locale 27015, come iPhone Link. Il pulsante Leggi iPhone USB resta necessario per acquisire il layout. Rilevamento e lettura sono due passaggi distinti.
+
+**Installazione Ollama automatica:** esegui `Install-Ollama.cmd` sul PC. Configura le impostazioni locali dell'utente, usa il pacchetto ufficiale `Ollama.Ollama` da WinGet, avvia il server locale se necessario e scarica/verifica `qwen3:4b`. Il download iniziale necessita di Internet. Se Ollama era già aperto, chiudilo dalla tray e riaprilo perché le nuove impostazioni abbiano effetto. Lo script non arresta processi esistenti.
