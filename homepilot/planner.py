@@ -71,7 +71,7 @@ def offline_category(app):
     return known_category(app) or "Altro"
 
 
-def build_plan(layout, pinned, assignments=None, strategy="compact"):
+def build_plan(layout, pinned, assignments=None, strategy="compact", manual_refs=()):
     if strategy not in ("balanced","compact"): raise ValueError("Strategia non valida.")
     if not isinstance(pinned,list) or any(not isinstance(x,str) for x in pinned):
         raise ValueError("Preferenze non valide.")
@@ -82,7 +82,7 @@ def build_plan(layout, pinned, assignments=None, strategy="compact"):
     expected = {a["ref"] for a in items}
     if assignments is None:
         assignments = {a["ref"]: offline_category(a) for a in items}
-    if set(assignments) != expected or any(c not in CATEGORIES for c in assignments.values()):
+    if not isinstance(assignments,dict) or set(assignments) != expected or any(c not in CATEGORIES for c in assignments.values()):
         raise ValueError("Classificazione incompleta o categorie non valide.")
     groups = defaultdict(list)
     for a in items:
@@ -101,8 +101,8 @@ def build_plan(layout, pinned, assignments=None, strategy="compact"):
     return {"fingerprint":layout["fingerprint"],"folders":folders,"retained":retained,
             "protected":layout["protected"],"app_count":len(items)+len(retained),"direct":direct,"strategy":strategy,
             "preview_only":True,"visual":make_proposal_visual(layout["visual"],folders,retained,direct),
-            "classification":[{"ref":a["ref"],"name":a["name"],"category":assignments[a["ref"]],
-                               "source":"Catalogo" if known_category(a) else ("Da verificare" if assignments[a["ref"]]=="Altro" else "AI")} for a in items]}
+            "categories":list(CATEGORIES),"classification":[{"ref":a["ref"],"name":a["name"],"category":assignments[a["ref"]],
+                               "source":"Manuale" if a["ref"] in manual_refs else "Catalogo" if known_category(a) else ("Da verificare" if assignments[a["ref"]]=="Altro" else "AI")} for a in items]}
 
 class RejectRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):

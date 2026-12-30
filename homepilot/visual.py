@@ -75,3 +75,22 @@ def make_proposal_visual(visual, folders, retained, direct=()):
     while len(pages)>1 and all(cell is None for cell in pages[-1]):
         pages.pop()
     return {"dock":deepcopy(visual["dock"]),"pages":pages,"capacity":capacity,"columns":visual["columns"],"deferred":deferred}
+
+def move_preview(plan, page_index, source_index, target_index):
+    """Swap two slots on a single simulated page, never move anchored content."""
+    indices=(page_index,source_index,target_index)
+    if any(type(x) is not int or x<0 for x in indices):
+        raise ValueError("Posizione non valida.")
+    pages=plan["visual"]["pages"]
+    if page_index>=len(pages) or max(source_index,target_index)>=len(pages[page_index]):
+        raise ValueError("Posizione fuori dalla pagina.")
+    page=pages[page_index]
+    movable={a["ref"] for a in plan["direct"]}
+    movable.update(f"suggested-{i}" for i in range(len(plan["folders"])))
+    source,target=page[source_index],page[target_index]
+    if not source or source["ref"] not in movable or (target and target["ref"] not in movable):
+        raise ValueError("Gli elementi ancorati non possono essere spostati.")
+    revised=deepcopy(plan)
+    slots=revised["visual"]["pages"][page_index]
+    slots[source_index],slots[target_index]=slots[target_index],slots[source_index]
+    return revised

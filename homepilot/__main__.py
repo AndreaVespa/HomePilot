@@ -7,6 +7,8 @@ from .discovery import discover
 from .layout import parse_layout
 from .planner import build_plan, ollama_assign, ai_status, test_local_ai
 from .sample import DEMO
+from .visual import move_preview
+from . import __version__
 
 WEB = Path(__file__).parent / "web"
 TOKEN = secrets.token_urlsafe(32)
@@ -14,13 +16,33 @@ MAX_BODY = 8*1024*1024
 state_lock = threading.Lock()
 device_lock = threading.Lock()
 state = {}
+MAX_ICON_CACHE = 24 * 1024 * 1024
 
-def capture(raw, source):
+def capture(raw, source, serial=None):
     layout = parse_layout(raw)
     with state_lock:
         state.clear()
-        state.update(layout=layout,raw=raw,source=source)
-    return {**layout,"source":source}
+        state.update(layout=layout,raw=raw,source=source,serial=serial,
+                     capture_id=secrets.token_urlsafe(16),icons={},reference=None,
+                     plan=None,pinned=[],preference="",revision=0)
+        return public_capture(state)
+
+def public_capture(current):
+    return {**current["layout"],"source":current["source"],"capture_id":current["capture_id"]}
+
+def require_current(current):
+    if state.get("capture_id")!=current["capture_id"]:
+        raise ValueError("Acquisizione cambiata. Rileggi la Home.")
+
+def store_plan(current, plan, pinned, preference, expected_revision=None):
+    with state_lock:
+        require_current(current)
+        if expected_revision is not None and state["revision"]!=expected_revision:
+            raise ValueError("La proposta è cambiata. Aggiorna la pagina.")
+        state["revision"]+=1
+        plan.update(revision=state["revision"])
+        state.update(plan=plan,pinned=pinned,preference=preference)
+    return plan
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -61,16 +83,24 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/discover": result=asyncio.run(discover())
             elif self.path=="/api/ai-status": result=ai_status()
             elif self.path=="/api/ai-test": result=test_local_ai()
+            elif self.path=="/api/session":
+                with state_lock:
+                    result={"layout":public_capture(state),"plan":state["plan"],"pinned":state["pinned"],
+                            "preference":state["preference"],"icons":dict(state["icons"]),"reference":state["reference"]} if state else {"layout":None}
             elif self.path=="/api/usb":
-                with device_lock: result=capture(asyncio.run(read_usb()),"iPhone USB · lettura reale")
+                with device_lock:
+                    raw,serial=asyncio.run(read_usb(return_serial=True))
+                    result=capture(raw,"iPhone USB · lettura reale",serial)
             elif self.path=="/api/import":
                 data=base64.b64decode(body["data"],validate=True)
                 raw=plistlib.loads(data) if not data.lstrip().startswith(b"[") else json.loads(data)
                 result=capture(raw,"File importato")
-            elif self.path in ("/api/plan","/api/snapshot","/api/assets"):
+            elif self.path in ("/api/plan","/api/revise","/api/move","/api/snapshot","/api/assets"):
                 with state_lock: current=dict(state)
                 if not current or body.get("fingerprint")!=current["layout"]["fingerprint"]:
                     raise ValueError("Layout cambiato. Acquisiscilo di nuovo.")
+                if (body.get("capture_id") is not None or current["serial"] is not None) and body.get("capture_id")!=current["capture_id"]:
+                    raise ValueError("Acquisizione non più corrente. Aggiorna la pagina.")
                 if self.path=="/api/assets":
                     if not current["source"].startswith("iPhone USB"):
                         raise ValueError("Le immagini reali richiedono un layout acquisito da iPhone.")
@@ -79,9 +109,48 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Elenco icone non valido.")
                     if not set(ids)<={a["id"] for a in current["layout"]["apps"]}:
                         raise ValueError("Icone non presenti nel layout.")
-                    with device_lock: result=asyncio.run(read_visual_assets(current["layout"]["fingerprint"],ids,body.get("wallpaper") is True))
+                    with device_lock:
+                        with state_lock:
+                            require_current(current)
+                            cached={i:state["icons"][i] for i in ids if i in state["icons"]}
+                            reference=state["reference"] if body.get("wallpaper") is True else None
+                        missing=list(dict.fromkeys(i for i in ids if i not in cached))
+                        need_reference=body.get("wallpaper") is True and reference is None
+                        fresh={"icons":{},"reference":None,"failed":[]}
+                        if missing or need_reference:
+                            fresh=asyncio.run(read_visual_assets(current["layout"]["fingerprint"],missing,need_reference,serial=current["serial"]))
+                        with state_lock:
+                            require_current(current)
+                            used=sum(len(v) for v in state["icons"].values())
+                            for ident,png in fresh["icons"].items():
+                                if ident not in state["icons"] and used+len(png)<=MAX_ICON_CACHE:
+                                    state["icons"][ident]=png
+                                    used+=len(png)
+                            if fresh["reference"]: state["reference"]=fresh["reference"]
+                        result={"icons":{**cached,**fresh["icons"]},"reference":reference or fresh["reference"],"failed":fresh["failed"]}
                 elif self.path=="/api/snapshot":
                     result={"base64":base64.b64encode(plistlib.dumps(current["raw"],fmt=plistlib.FMT_BINARY)).decode()}
+                elif self.path=="/api/move":
+                    plan=current["plan"]
+                    if not plan or body.get("revision")!=current["revision"]:
+                        raise ValueError("La proposta è cambiata. Aggiorna la pagina.")
+                    result=move_preview(plan,body.get("page"),body.get("from"),body.get("to"))
+                    result=store_plan(current,result,current["pinned"],current["preference"],current["revision"])
+                elif self.path=="/api/revise":
+                    plan=current["plan"]
+                    if not plan or body.get("revision")!=current["revision"]:
+                        raise ValueError("Genera o aggiorna la proposta prima di modificarla.")
+                    changes=body.get("changes")
+                    if not isinstance(changes,dict) or not changes:
+                        raise ValueError("Nessuna modifica valida.")
+                    assignments={a["ref"]:a["category"] for a in plan["classification"]}
+                    if not set(changes)<=set(assignments):
+                        raise ValueError("Non puoi riclassificare app bloccate o sconosciute.")
+                    assignments.update(changes)
+                    manual={a["ref"] for a in plan["classification"] if a["source"]=="Manuale"} | set(changes)
+                    result=build_plan(current["layout"],current["pinned"],assignments,plan["strategy"],manual)
+                    result["mode"]=plan["mode"]
+                    result=store_plan(current,result,current["pinned"],current["preference"],current["revision"])
                 else:
                     pinned=body.get("pinned",[])
                     # Validate preferences before invoking the model.
@@ -93,6 +162,7 @@ class Handler(BaseHTTPRequestHandler):
                     assignments=ollama_assign(current["layout"],pinned,preference) if mode=="ollama" else None
                     result=build_plan(current["layout"],pinned,assignments,strategy=body.get("strategy","balanced"))
                     result["mode"]=mode
+                    result=store_plan(current,result,pinned,preference,current["revision"])
             else:
                 self.respond({"error":"Funzione inesistente."},404); return
             self.respond(result)
@@ -118,7 +188,7 @@ def open_desktop(url):
 if __name__=="__main__":
     with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
         url=f"http://127.0.0.1:{server.server_port}/"
-        print("HomePilot 0.3.0 · "+url+" (Ctrl+C per chiudere)",flush=True)
+        print("HomePilot "+__version__+" · "+url+" (Ctrl+C per chiudere)",flush=True)
         open_desktop(url)
         try: server.serve_forever()
         except KeyboardInterrupt: pass

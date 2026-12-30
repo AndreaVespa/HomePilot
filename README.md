@@ -94,3 +94,13 @@ La ricostruzione usa intenzionalmente uno sfondo neutro: il servizio Apple può 
 - Widget ed elementi autonomi non interpretabili sono elencati separatamente con pagina d'origine: non occupano le pagine simulate delle app. Gli elementi restano nel layout originale; non sono eliminati. Le cartelle con elementi protetti e le app bloccate mantengono le ancore. L'anteprima non rappresenta una disposizione completa dei widget.
 - Nessuna nuova dipendenza o reinstallazione del modello. Chiudi HomePilot e avvia Aggiorna-HomePilot.cmd.
 
+
+## v0.5.0 — collegamento monitorato e modifiche manuali
+
+- HomePilot controlla periodicamente la presenza USB senza inviare eventi touch o richiedere pairing in background. Su Windows prova il rilevamento SDK se il collegamento USBMux diretto non risponde e la dipendenza è installata. La presenza USB non equivale all'autorizzazione.
+- L'acquisizione si lega al dispositivo originale (identificatore conservato solo in memoria server). Le richieste immagini verificano dispositivo e stato Home, e non leggono automaticamente un altro iPhone. Se la connessione cade, l'ultima acquisizione resta consultabile e il caricamento interrotto può riprendere alla riconnessione.
+- Aggiornare la pagina ripristina l'ultima acquisizione e proposta nel processo HomePilot, incluse le icone già in cache (fino a 24 MiB di dati codificati). Chiudere il servizio cancella questa sessione; non è un salvataggio permanente su disco. Gli screenshot importati nel browser non sono inclusi.
+- La lista delle categorie è ricercabile e modificabile. L'anteprima viene ricalcolata localmente senza Ollama; le correzioni sono marcate Manuale. Una nuova generazione riparte dalle categorie suggerite. La riclassificazione ricompone le pagine.
+- Si possono trascinare cartelle suggerite e app singole nella stessa pagina, scambiando celle libere o modificabili; Dock, ancore e cartelle protette non si spostano. L'esportazione include le posizioni simulate aggiornate. Le pagine sono navigabili anche cliccando i puntini sotto la griglia.
+- Nessuna nuova dipendenza, modifica al telefono o installazione del modello. Il passaggio futuro all'applicazione reale richiederà verifica su iPhone autorizzato.
+

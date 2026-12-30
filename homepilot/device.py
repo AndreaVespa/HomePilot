@@ -1,7 +1,7 @@
 """Only the explicit USB read path is exposed. No layout writes."""
 import asyncio
 
-async def read_usb(serial=None):
+async def read_usb(serial=None, *, return_serial=False):
     try:
         from pymobiledevice3.lockdown import create_using_usbmux
         from pymobiledevice3.services.springboard import SpringBoardServicesService
@@ -10,7 +10,10 @@ async def read_usb(serial=None):
         raise RuntimeError("Dipendenza USB assente. Esegui Setup-Windows.cmd.") from exc
 
     async def read():
-        devices = await list_devices()
+        try:
+            devices = await list_devices()
+        except Exception as exc:
+            raise RuntimeError("Servizio Apple USB non raggiungibile. Apri Apple Devices e verifica che riconosca l’iPhone.") from exc
         usb = [d for d in devices if d.connection_type == "USB"]
         if not usb:
             raise RuntimeError("Nessun iPhone USB rilevato. Collega e sblocca il dispositivo; verifica Apple Devices.")
@@ -19,17 +22,23 @@ async def read_usb(serial=None):
         target = serial or usb[0].serial
         if not any(d.serial == target for d in usb):
             raise RuntimeError("Dispositivo USB selezionato non trovato.")
-        client = await create_using_usbmux(serial=target, connection_type="USB", pair_timeout=30)
-        async with client:
-            async with SpringBoardServicesService(lockdown=client) as service:
-                raw = await service.get_icon_state(format_version="2")
-        return raw
+        try:
+            client = await create_using_usbmux(serial=target, connection_type="USB", pair_timeout=30)
+        except Exception as exc:
+            raise RuntimeError("iPhone rilevato, ma autorizzazione non riuscita. Sbloccalo, conferma ‘Autorizza questo computer’ e riprova.") from exc
+        try:
+            async with client:
+                async with SpringBoardServicesService(lockdown=client) as service:
+                    raw = await service.get_icon_state(format_version="2")
+        except Exception as exc:
+            raise RuntimeError("Connessione all’iPhone riuscita, ma lettura della Home non disponibile. Mantieni il dispositivo sbloccato e riprova.") from exc
+        return (raw,target) if return_serial else raw
     try:
         return await asyncio.wait_for(read(), timeout=45)
     except TimeoutError as exc:
         raise RuntimeError("Timeout USB. Sblocca l'iPhone, autorizza il computer e riprova.") from exc
 
-async def read_visual_assets(fingerprint, ids, wallpaper=False):
+async def read_visual_assets(fingerprint, ids, wallpaper=False, *, serial=None):
     """Read icons and an optional separate Apple Home preview (never a backdrop)."""
     import base64
     from .layout import parse_layout
@@ -44,9 +53,16 @@ async def read_visual_assets(fingerprint, ids, wallpaper=False):
         return base64.b64encode(data).decode("ascii")
     async def work():
         devices=[d for d in await list_devices() if d.connection_type=="USB"]
-        if len(devices)!=1:
-            raise RuntimeError("Per caricare le immagini, collega un solo iPhone USB.")
-        client=await create_using_usbmux(serial=devices[0].serial,connection_type="USB",pair_timeout=15)
+        if serial is not None:
+            matches=[d for d in devices if d.serial==serial]
+            if len(matches)!=1:
+                raise RuntimeError("L’iPhone acquisito non è più collegato. Ricollega lo stesso dispositivo oppure rileggi la Home.")
+            target=matches[0]
+        else:
+            if len(devices)!=1:
+                raise RuntimeError("Per caricare le immagini, collega un solo iPhone USB.")
+            target=devices[0]
+        client=await create_using_usbmux(serial=target.serial,connection_type="USB",pair_timeout=15)
         result={"icons":{},"reference":None,"failed":[]}
         async with client:
             # Verify layout before requesting any asset.

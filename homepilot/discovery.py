@@ -40,9 +40,16 @@ async def discover():
     result = {"dependency":dependency,"usb":0,"network":0,"unknown":0,"transport":"USBMux","ok":False}
     try:
         if platform.system()=="Windows":
-            connections = await windows_mux_probe()
+            try:
+                connections = await windows_mux_probe()
+                result["method"]="Apple USBMux"
+            except Exception:
+                if not dependency: raise
+                connections = await sdk_probe()
+                result["method"]="SDK USBMux"
         else:
             connections = await sdk_probe()
+            result["method"]="SDK USBMux"
         result.update(
             usb=sum(c.casefold()=="usb" for c in connections),
             network=sum(c.casefold()=="network" for c in connections),
@@ -52,4 +59,5 @@ async def discover():
     except Exception as exc:
         # Keep detailed error classes and avoid dumping potentially personal device values.
         result["error_type"]=type(exc).__name__
+        result["hint"]="Verifica Apple Devices, Apple Mobile Device Service, cavo USB e porta USB."
     return result
