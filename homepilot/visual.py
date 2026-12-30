@@ -44,9 +44,16 @@ def make_proposal_visual(visual, folders, retained, direct=()):
     locked={a["ref"] for a in retained}
     capacity=visual["capacity"]
     pages=[]
+    deferred=[]
     for page in visual["pages"]:
         cells=[None]*capacity
         for i,node in enumerate(page):
+            # A standalone unknown/widget is not an app icon. Its size, type and
+            # coordinates cannot be inferred reliably from the legacy icon state.
+            # Keep it in a separate review list, not in the proposed app grid.
+            if node and node["kind"]=="protected":
+                deferred.append(deepcopy(node))
+                continue
             children=list(_descendants(node))
             if any(c["kind"]=="protected" or c["ref"] in locked for c in children):
                 cells[i]=deepcopy(node)
@@ -67,4 +74,4 @@ def make_proposal_visual(visual, folders, retained, direct=()):
     # Keep any page that contains anchored content; only discard trailing blank pages.
     while len(pages)>1 and all(cell is None for cell in pages[-1]):
         pages.pop()
-    return {"dock":deepcopy(visual["dock"]),"pages":pages,"capacity":capacity,"columns":visual["columns"]}
+    return {"dock":deepcopy(visual["dock"]),"pages":pages,"capacity":capacity,"columns":visual["columns"],"deferred":deferred}

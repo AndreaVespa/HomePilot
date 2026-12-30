@@ -60,15 +60,19 @@ class LayoutTest(unittest.TestCase):
         with self.assertRaises(ValueError): build_plan(self.layout,[],{})
         with self.assertRaises(ValueError): build_plan(self.layout,["unknown"])
     def test_ollama_response_validation(self):
-        apps=[a for a in self.layout["apps"] if not a["dock"]]
+        self.raw[2].extend([icon("Unknown A","demo.unknown.a"),icon("Unknown B","demo.unknown.b")])
+        self.layout=parse_layout(self.raw)
+        apps=[a for a in self.layout["apps"] if a["name"].startswith("Unknown")]
         model={"models":[{"name":"qwen3:4b","size":2500000000}]}
         rows=[{"ref":a["ref"],"category":"Altro"} for a in apps]
         with patch("homepilot.planner._request",side_effect=[model,{"message":{"content":json.dumps({"assignments":rows})}}]):
-            self.assertEqual(len(ollama_assign(self.layout,[])),len(apps))
+            self.assertEqual(len(ollama_assign(self.layout,[])),len([a for a in self.layout["apps"] if not a["dock"]]))
         rows[-1]=rows[0]
         with patch("homepilot.planner._request",side_effect=[model,{"message":{"content":json.dumps({"assignments":rows})}}]):
             with self.assertRaises(RuntimeError): ollama_assign(self.layout,[])
     def test_remote_model_rejected(self):
+        self.raw[2].append(icon("Unknown","demo.unknown"))
+        self.layout=parse_layout(self.raw)
         with patch("homepilot.planner._request",return_value={"models":[{"name":"qwen3:4b","size":2500000000,"remote_host":"example.org"}]}):
             with self.assertRaises(RuntimeError): ollama_assign(self.layout,[])
 

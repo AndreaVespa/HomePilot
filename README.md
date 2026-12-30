@@ -1,6 +1,6 @@
-# HomePilot — v0.3.0
+# HomePilot — v0.4.0
 
-Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. La versione 0.1 è esclusivamente in lettura: non cambia la Home, non apre app e non invia eventi touch.
+Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. La versione attuale è esclusivamente in lettura: non cambia la Home, non apre app e non invia eventi touch.
 
 ## Avvio su Windows
 
@@ -85,3 +85,12 @@ Per avere aggiornamenti senza ZIP, avvia `Collega-GitHub.cmd` dalla cartella per
 HomePilot si apre in una finestra app di Edge su Windows, usando un profilo dedicato; se Edge non è disponibile apre il browser predefinito. Nessuna nuova dipendenza grafica.
 
 La ricostruzione usa intenzionalmente uno sfondo neutro: il servizio Apple può restituire un'anteprima già comprensiva di icone; questa viene visualizzata in un pannello separato, non sotto la griglia. Il caricamento delle icone procede in background, dando priorità alle pagine visibili; si può navigare e generare il piano contemporaneamente. Il motore bilanciato crea cartelle con categorie più specifiche, mantiene separate le app non classificate o uniche, e suddivide i raggruppamenti troppo grandi. La modalità compatta resta disponibile. Il mirroring live e l'applicazione del piano restano da realizzare.
+
+
+## v0.4.0 — classificazione più affidabile e anteprima pulita
+
+- Identità note classificate con un catalogo locale: Prime Video → Media, Alexa → Casa, REPVARA → Fitness. Ollama riceve solo le app non riconosciute, con nome, bundle ID e contesto originale in piccoli gruppi; deve scegliere Altro quando non riesce a identificarle.
+- Le app sconosciute restano singole anche nella modalità Compatta. La sezione di verifica mostra l'assegnazione e la sua provenienza.
+- Widget ed elementi autonomi non interpretabili sono elencati separatamente con pagina d'origine: non occupano le pagine simulate delle app. Gli elementi restano nel layout originale; non sono eliminati. Le cartelle con elementi protetti e le app bloccate mantengono le ancore. L'anteprima non rappresenta una disposizione completa dei widget.
+- Nessuna nuova dipendenza o reinstallazione del modello. Chiudi HomePilot e avvia Aggiorna-HomePilot.cmd.
+

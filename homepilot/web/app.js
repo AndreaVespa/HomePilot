@@ -89,7 +89,7 @@ function renderFolder(){
 function openFolderDialog(node,isOriginal){openFolder=node;folderOriginal=isOriginal;folderPage=0;renderFolder();if(!$('folder-dialog').open)$('folder-dialog').showModal();}
 $('close-folder').onclick=()=>$('folder-dialog').close();
 $('prev-folder').onclick=()=>{folderPage--;renderFolder();};$('next-folder').onclick=()=>{folderPage++;renderFolder();};
-function clearProposal(){proposal=null;proposedPage=0;$('plan-count').textContent='Genera una nuova organizzazione';screen($('proposed-phone'),null,0,false);}
+function clearProposal(){for(const id of ['protected-review','classification-review']){$(id).hidden=true;$(id).open=false;}proposal=null;proposedPage=0;$('plan-count').textContent='Genera una nuova organizzazione';screen($('proposed-phone'),null,0,false);}
 function renderInventory(){
  const curr=$('current');curr.replaceChildren();curr.className='';if(!layout){curr.textContent='Nessun layout acquisito.';return;}
  const by=new Map();for(const a of layout.apps){if(!by.has(a.location))by.set(a.location,[]);by.get(a.location).push(a);}
@@ -101,7 +101,21 @@ function load(data){
  $('count').textContent=data.apps.length+' app · '+data.pages+' pagine · '+(isReal()?'iPhone USB':data.source);
  renderInventory();renderAll();status(data.source+' — '+data.protected.length+' elementi protetti. La Libreria app non è inclusa.');
 }
-function showPlan(data){proposal=data;proposedPage=0;$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':'Offline');renderAll();status('Proposta pronta. Apri le cartelle a destra per verificare le app.');refreshAI();}
+function renderReview(data){
+ const deferred=data.visual.deferred||[];
+ $('protected-review').hidden=!deferred.length;
+ $('protected-summary').textContent=deferred.length+' elementi da verificare separatamente';
+ const list=$('protected-list');list.replaceChildren();
+ const byPage=new Map();
+ for(const node of deferred){const page=node.ref.split('.')[0];if(!byPage.has(page))byPage.set(page,new Map());const group=byPage.get(page);group.set(node.name,(group.get(node.name)||0)+1);}
+ for(const [page,group] of byPage){const names=[...group].map(([name,count])=>name+(count>1?' × '+count:''));list.append(el('li','Pagina '+page+' · '+names.join(', ')));}
+ const classes=data.classification||[];$('classification-review').hidden=!classes.length;
+ const target=$('classification-list');target.replaceChildren();
+ for(const row of [...classes].sort((a,b)=>a.category==='Altro'&&b.category!=='Altro'?-1:b.category==='Altro'&&a.category!=='Altro'?1:a.category.localeCompare(b.category,'it')||a.name.localeCompare(b.name,'it'))){
+   const line=el('div',undefined,'review-row');line.append(el('span',row.name),el('span',row.category==='Altro'?'Da verificare':row.category+' · '+(row.source==='Catalogo'?'Catalogo':'AI'),'muted'));target.append(line);
+ }
+}
+function showPlan(data){proposal=data;renderReview(data);proposedPage=0;$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':'Offline');renderAll();status('Proposta pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
 function visit(node,ids){if(!node)return;if(node.kind==='app')ids.add(node.id);else if(node.kind==='folder')for(const page of node.pages)for(const child of page)visit(child,ids);}
 function priorityIDs(){const ids=new Set();for(const node of layout.visual.dock)visit(node,ids);for(const node of layout.visual.pages[originalPage]||[])visit(node,ids);return [...ids];}
 function visibleIDs(){

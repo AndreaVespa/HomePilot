@@ -28,10 +28,10 @@ class VisualTest(unittest.TestCase):
         refs=Counter(n["ref"] for n in nodes(visual) if n["kind"]=="app")
         self.assertEqual(refs,Counter(a["ref"] for a in layout["apps"]))
         self.assertTrue(any(n["kind"]=="folder" and n["name"]=="Varie" for n in nodes(visual)))
-    def test_proposal_preserves_dock_and_widget(self):
+    def test_proposal_preserves_dock_and_defers_widget(self):
         layout=parse_layout(DEMO);plan=build_plan(layout,[]);v=plan["visual"]
         self.assertEqual(v["dock"],layout["visual"]["dock"])
-        self.assertEqual(v["pages"][0][6],layout["visual"]["pages"][0][6])
+        self.assertIn(layout["visual"]["pages"][0][6],v["deferred"])
         self.assertEqual(Counter(n["ref"] for n in nodes(v) if n["kind"]=="app"),Counter(a["ref"] for a in layout["apps"]))
     def test_anchor_nested_pinned(self):
         layout=parse_layout(DEMO); pinned=next(a["ref"] for a in layout["apps"] if a["name"]=="Spotify")
