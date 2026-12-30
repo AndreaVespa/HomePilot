@@ -28,3 +28,53 @@ async def read_usb(serial=None):
         return await asyncio.wait_for(read(), timeout=45)
     except TimeoutError as exc:
         raise RuntimeError("Timeout USB. Sblocca l'iPhone, autorizza il computer e riprova.") from exc
+
+async def read_visual_assets(fingerprint, ids, wallpaper=False):
+    """Read icon PNGs for an already captured layout, plus wallpaper if available."""
+    import base64
+    from .layout import parse_layout
+    from pymobiledevice3.lockdown import create_using_usbmux
+    from pymobiledevice3.services.springboard import SpringBoardServicesService
+    from pymobiledevice3.usbmux import list_devices
+    if len(ids)>24 or any(not isinstance(i,str) for i in ids):
+        raise ValueError("Massimo 24 icone per richiesta.")
+    def encode(data,limit):
+        if not isinstance(data,bytes) or not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data)>limit:
+            return None
+        return base64.b64encode(data).decode("ascii")
+    async def work():
+        devices=[d for d in await list_devices() if d.connection_type=="USB"]
+        if len(devices)!=1:
+            raise RuntimeError("Per caricare le immagini, collega un solo iPhone USB.")
+        client=await create_using_usbmux(serial=devices[0].serial,connection_type="USB",pair_timeout=15)
+        result={"icons":{},"wallpaper":None,"failed":[]}
+        async with client:
+            async with SpringBoardServicesService(lockdown=client) as service:
+                raw=await service.get_icon_state(format_version="2")
+                current=parse_layout(raw)
+                if current["fingerprint"]!=fingerprint:
+                    raise ValueError("La Home è cambiata. Rileggila prima di caricare le immagini.")
+                known={a["id"] for a in current["apps"]}
+                if not set(ids)<=known: raise ValueError("Icone non presenti nel layout.")
+                for ident in ids:
+                    try:
+                        data=await asyncio.wait_for(service.get_icon_pngdata(ident),4)
+                        image=encode(data,300_000)
+                        if image: result["icons"][ident]=image
+                        else: result["failed"].append(ident)
+                    except Exception:
+                        # A timed-out/misaligned connection cannot safely be reused.
+                        result["failed"].extend(i for i in ids if i not in result["icons"] and i not in result["failed"])
+                        break
+            if wallpaper:
+                try:
+                    async with SpringBoardServicesService(lockdown=client) as service:
+                        data=await asyncio.wait_for(service.get_wallpaper_preview_image("homescreen"),6)
+                        result["wallpaper"]=encode(data,5_000_000)
+                except Exception:
+                    pass
+        return result
+    try:
+        return await asyncio.wait_for(work(),timeout=125)
+    except TimeoutError as exc:
+        raise RuntimeError("Timeout immagini. La Home acquisita resta disponibile.") from exc

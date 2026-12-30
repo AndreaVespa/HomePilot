@@ -2,6 +2,7 @@
 from collections import defaultdict
 import json
 import urllib.request
+from .visual import anchored_refs, make_proposal_visual
 
 CATEGORIES = ("Social", "Finanza", "Fitness", "Shopping", "Viaggi", "Media", "Lavoro", "Utility", "Giochi", "Altro")
 RULES = {
@@ -17,7 +18,8 @@ RULES = {
 }
 
 def eligible(layout, pinned):
-    return [app for app in layout["apps"] if not app["dock"] and app["ref"] not in pinned]
+    effective=anchored_refs(layout["visual"], pinned)
+    return [app for app in layout["apps"] if not app["dock"] and app["ref"] not in effective]
 
 def offline_category(app):
     value = (app["name"] + " " + app["id"]).lower()
@@ -41,22 +43,23 @@ def build_plan(layout, pinned, assignments=None):
         groups[assignments[a["ref"]]].append(a)
     folders = [{"name":cat,"apps":apps,"folder_pages":[apps[i:i+9] for i in range(0,len(apps),9)]}
                for cat,apps in sorted(groups.items())]
-    retained = [a for a in layout["apps"] if a["dock"] or a["ref"] in pinned]
+    effective=anchored_refs(layout["visual"], pinned)
+    retained = [a for a in layout["apps"] if a["dock"] or a["ref"] in effective]
     return {"fingerprint":layout["fingerprint"],"folders":folders,"retained":retained,
             "protected":layout["protected"],"app_count":len(items)+len(retained),
-            "preview_only":True}
+            "preview_only":True,"visual":make_proposal_visual(layout["visual"],folders,retained)}
 
 class RejectRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         raise RuntimeError("Redirect Ollama rifiutato.")
 
-def _request(path, payload=None):
+def _request(path, payload=None, timeout=180):
     # No proxies, redirects, externally supplied hosts, or API tokens.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),RejectRedirect())
     data = None if payload is None else json.dumps(payload).encode()
     request = urllib.request.Request("http://127.0.0.1:11434"+path, data=data, headers={"Content-Type":"application/json"})
     try:
-        with opener.open(request,timeout=180) as response:
+        with opener.open(request,timeout=timeout) as response:
             return json.loads(response.read(4_000_001))
     except (OSError,ValueError) as exc:
         raise RuntimeError("Ollama locale non disponibile o risposta non valida. Avvia Ollama e scarica qwen3:4b.") from exc
@@ -98,3 +101,31 @@ def ollama_assign(layout, pinned, preference=""):
             raise RuntimeError("Risposta AI non valida. Nessun piano applicato; riprova o usa le categorie offline.") from exc
         result.update(assignments)
     return result
+
+def ai_status():
+    """Distinguish a running server, a local model and an active model in memory."""
+    result={"online":False,"installed":False,"loaded":False,"model":"qwen3:4b"}
+    try:
+        tags=_request("/api/tags",timeout=4)
+        result["online"]=True
+        models=tags.get("models",[])
+        result["installed"]=any(m.get("name")=="qwen3:4b" and m.get("size",0)>100_000_000 and not m.get("remote_host") and not m.get("remote_model") for m in models)
+        try:
+            active=_request("/api/ps",timeout=4)
+            result["loaded"]=any(m.get("name",m.get("model"))=="qwen3:4b" for m in active.get("models",[]))
+        except RuntimeError:
+            result["loaded"]=None
+    except (RuntimeError,AttributeError,TypeError):
+        pass
+    return result
+
+def test_local_ai():
+    info=ai_status()
+    if not info["online"] or not info["installed"]:
+        raise RuntimeError("Server Ollama o modello qwen3:4b non disponibile.")
+    reply=_request("/api/chat",{"model":"qwen3:4b","stream":False,"think":False,
+                    "options":{"temperature":0,"num_predict":16,"num_ctx":2048},
+                    "messages":[{"role":"user","content":"Rispondi con una sola parola: OK"}]})
+    content=reply.get("message",{}).get("content","").strip()
+    if not content: raise RuntimeError("Il modello non ha restituito testo.")
+    return {"ok":True,"model":"qwen3:4b","reply":content[:100]}

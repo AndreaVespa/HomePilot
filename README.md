@@ -1,4 +1,4 @@
-# HomePilot — v0.1.1
+# HomePilot — v0.2.0
 
 Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. La versione 0.1 è esclusivamente in lettura: non cambia la Home, non apre app e non invia eventi touch.
 
@@ -65,3 +65,13 @@ GPL-3.0. Progetto indipendente da Apple.
 Il rilevamento viene eseguito automaticamente all'apertura e può essere ripetuto con il pulsante Rileva di nuovo. Su Windows interroga in sola lettura Apple Mobile Device Service sulla porta locale 27015, come iPhone Link. Il pulsante Leggi iPhone USB resta necessario per acquisire il layout. Rilevamento e lettura sono due passaggi distinti.
 
 **Installazione Ollama automatica:** esegui `Install-Ollama.cmd` sul PC. Configura le impostazioni locali dell'utente, usa il pacchetto ufficiale `Ollama.Ollama` da WinGet, avvia il server locale se necessario e scarica/verifica `qwen3:4b`. Il download iniziale necessita di Internet. Se Ollama era già aperto, chiudilo dalla tray e riaprilo perché le nuove impostazioni abbiano effetto. Lo script non arresta processi esistenti.
+
+## Aggiornamento v0.2.0 — anteprima visiva
+
+HomePilot mostra ora i layout originale e proposto affiancati, come griglie di icone navigabili, con cartelle apribili e Dock comune. Il layout proposto mantiene le posizioni ricostruite di app selezionate e cartelle ancorate; può riempire gli slot liberi e ridurre le pagine finali vuote. Il formato legacy non restituisce tutte le posizioni libere o misure dei widget, quindi il rendering è indicativo.
+
+Le prime 24 icone vengono richieste automaticamente al dispositivo dopo la lettura; il pulsante Carica icone prova a scaricare le altre. Le immagini non disponibili sono rappresentate da iniziali. Il wallpaper viene richiesto opportunisticamente via SpringBoard; può essere non disponibile. Tutte le immagini rimangono in RAM. È possibile aggiungere uno screenshot reale per ogni pagina, importandolo localmente come riferimento e passando dalla foto alla ricostruzione. Non è mirroring live.
+
+Per aggiornare una versione già installata, chiudi HomePilot e **sovrascrivi i file del progetto nella cartella originale**, lasciando intatta `.venv`. Se hai estratto in un'altra cartella, esegui `Update-Existing-HomePilot.cmd` e indica la cartella originale. Non ripetere l'installazione di Python o Ollama. Lo script Setup verifica anche la dipendenza esistente prima di installarla.
+
+La nuova interfaccia indica lo stato di Ollama, se il modello locale è installato e se è caricato in memoria. **Test AI** invia una breve richiesta senza dati dell'iPhone e verifica che il modello risponda. Il modello non deve essere già caricato in memoria: viene avviato quando richiesto.

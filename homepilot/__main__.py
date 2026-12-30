@@ -2,10 +2,10 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import asyncio, base64, json, plistlib, secrets, threading, webbrowser
 from pathlib import Path
-from .device import read_usb
+from .device import read_usb, read_visual_assets
 from .discovery import discover
 from .layout import parse_layout
-from .planner import build_plan, ollama_assign
+from .planner import build_plan, ollama_assign, ai_status, test_local_ai
 from .sample import DEMO
 
 WEB = Path(__file__).parent / "web"
@@ -28,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(length))
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
-        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Referrer-Policy","no-referrer")
         self.end_headers()
     def respond(self, obj, status=200):
@@ -58,16 +58,27 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body,dict): raise ValueError("Richiesta non valida.")
             if self.path=="/api/demo": result=capture(DEMO,"DEMO · dati simulati")
             elif self.path=="/api/discover": result=asyncio.run(discover())
+            elif self.path=="/api/ai-status": result=ai_status()
+            elif self.path=="/api/ai-test": result=test_local_ai()
             elif self.path=="/api/usb": result=capture(asyncio.run(read_usb()),"iPhone USB · lettura reale")
             elif self.path=="/api/import":
                 data=base64.b64decode(body["data"],validate=True)
                 raw=plistlib.loads(data) if not data.lstrip().startswith(b"[") else json.loads(data)
                 result=capture(raw,"File importato")
-            elif self.path in ("/api/plan","/api/snapshot"):
+            elif self.path in ("/api/plan","/api/snapshot","/api/assets"):
                 with state_lock: current=dict(state)
                 if not current or body.get("fingerprint")!=current["layout"]["fingerprint"]:
                     raise ValueError("Layout cambiato. Acquisiscilo di nuovo.")
-                if self.path=="/api/snapshot":
+                if self.path=="/api/assets":
+                    if not current["source"].startswith("iPhone USB"):
+                        raise ValueError("Le immagini reali richiedono un layout acquisito da iPhone.")
+                    ids=body.get("ids",[])
+                    if not isinstance(ids,list) or len(ids)>24 or any(not isinstance(i,str) for i in ids):
+                        raise ValueError("Elenco icone non valido.")
+                    if not set(ids)<={a["id"] for a in current["layout"]["apps"]}:
+                        raise ValueError("Icone non presenti nel layout.")
+                    result=asyncio.run(read_visual_assets(current["layout"]["fingerprint"],ids,body.get("wallpaper") is True))
+                elif self.path=="/api/snapshot":
                     result={"base64":base64.b64encode(plistlib.dumps(current["raw"],fmt=plistlib.FMT_BINARY)).decode()}
                 else:
                     pinned=body.get("pinned",[])
@@ -89,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
         url=f"http://127.0.0.1:{server.server_port}/"
-        print("HomePilot 0.1.1 · "+url+" (Ctrl+C per chiudere)",flush=True)
+        print("HomePilot 0.2.0 · "+url+" (Ctrl+C per chiudere)",flush=True)
         webbrowser.open(url)
         try: server.serve_forever()
         except KeyboardInterrupt: pass

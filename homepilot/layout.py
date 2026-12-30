@@ -2,6 +2,7 @@
 from collections import Counter
 import hashlib
 import plistlib
+from .visual import make_visual
 
 def parse_layout(raw):
     if not isinstance(raw, list) or not raw or any(not isinstance(page, list) for page in raw):
@@ -37,4 +38,5 @@ def parse_layout(raw):
     for app in apps:
         app["duplicate"] = counts[app["id"]] > 1
     return {"apps":apps,"protected":protected,"pages":len(raw)-1,
+            "visual":make_visual(raw,apps,protected),
             "fingerprint":hashlib.sha256(plistlib.dumps(raw,fmt=plistlib.FMT_BINARY)).hexdigest()}
