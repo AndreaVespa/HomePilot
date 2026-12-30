@@ -3,15 +3,17 @@ const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=homepilot-token]').content;
 let layout=null, proposal=null, pinned=new Set(), busy=false;
 let originalPage=0,proposedPage=0,folderPage=0,openFolder=null,folderOriginal=false;
-let icons=new Map(),wallpaper=null,attempted=new Set(),screenshots=new Map(),showScreenshot=false;
+let icons=new Map(),reference=null,attempted=new Set(),screenshots=new Map(),showScreenshot=false;
+let assetBusy=false,referenceRequested=false,assetGeneration=0;
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function status(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}
 async function call(path,body={}){const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-HomePilot-Token':token},body:JSON.stringify(body)});const result=await res.json();if(!res.ok)throw Error(result.error||'Errore');return result;}
 function isReal(){return layout&&layout.source.startsWith('iPhone USB');}
 function controls(){
- for(const id of ['usb','demo','import','mode','discover','ai-test'])$(id).disabled=busy;
+ for(const id of ['usb','demo','import','mode','strategy','discover','ai-test'])$(id).disabled=busy;
  $('plan').disabled=busy||!layout;$('snapshot').disabled=busy||!layout;$('export').disabled=busy||!proposal;
- $('assets').disabled=busy||!isReal()||layout.apps.every(a=>icons.has(a.id));
+ $('assets').disabled=assetBusy||!isReal()||layout.apps.every(a=>icons.has(a.id));
+ $('native-reference').disabled=!reference;
  $('screenshot-input').disabled=busy||!layout;
  $('toggle-screenshot').disabled=busy||!screenshots.has(originalPage);
  $('toggle-screenshot').textContent=showScreenshot?'Mostra ricostruzione':'Mostra screenshot';
@@ -58,7 +60,6 @@ function screen(target,visual,index,isOriginal){
  target.replaceChildren();
  if(!visual){target.append(el('div',isOriginal?'Collega il tuo iPhone o prova la demo.':'La disposizione proposta comparirà qui.','phone-empty'));return;}
  if(isOriginal&&showScreenshot&&screenshots.has(index)){const img=el('img',undefined,'actual-screenshot');img.src=screenshots.get(index);img.alt='Screenshot reale importato della pagina '+(index+1);target.append(img);return;}
- if(wallpaper){const img=el('img',undefined,'phone-background');img.alt='';img.src='data:image/png;base64,'+wallpaper;target.append(img);}
  const meta=el('div',undefined,'screen-meta');meta.append(el('span','Home'),el('span',isOriginal?'Ricostruzione':'Simulazione'),el('span','●'));target.append(meta);
  const grid=el('div',undefined,'screen-grid');
  const rowCount=Math.max(6,Math.ceil(visual.capacity/4));
@@ -75,7 +76,7 @@ function renderAll(){
  screen($('original-phone'),layout?.visual,originalPage,true);screen($('proposed-phone'),proposal?.visual,proposedPage,false);
  $('page-original').textContent=layout?'Pagina '+(originalPage+1)+' / '+Math.max(1,layout.visual.pages.length):'—';
  $('page-proposed').textContent=proposal?'Pagina '+(proposedPage+1)+' / '+Math.max(1,proposal.visual.pages.length):'—';
- $('visual-source').textContent=showScreenshot?'Screenshot importato · puoi tornare alla ricostruzione.':layout?(isReal()?icons.size+' icone reali caricate'+(wallpaper?' · sfondo reale':' · sfondo illustrativo'):'Ricostruzione da '+layout.source)+(layout.protected.length?' · elementi speciali indicativi':''):'Ricostruzione delle icone e cartelle dalla Home acquisita.';
+ $('visual-source').textContent=showScreenshot?'Screenshot importato · puoi tornare alla ricostruzione.':layout?(isReal()?icons.size+' icone reali caricate'+' · ricostruzione su sfondo neutro':'Ricostruzione da '+layout.source)+(layout.protected.length?' · elementi speciali indicativi':''):'Ricostruzione delle icone e cartelle dalla Home acquisita.';
  $('pin-count').textContent=pinned.size?'· '+pinned.size+' app selezionate':'';
  controls();
 }
@@ -96,29 +97,54 @@ function renderInventory(){
  for(const a of items){const row=el('label',undefined,'item');const box=el('input');box.type='checkbox';box.dataset.dock=String(a.dock);box.disabled=a.dock||busy;box.checked=a.dock||pinned.has(a.ref);box.setAttribute('aria-label','Mantieni '+a.name);box.onchange=()=>togglePin(a.ref);row.append(box,el('span',a.name));list.append(row);}section.append(list);curr.append(section);}
 }
 function load(data){
- layout=data;pinned=new Set();originalPage=0;clearProposal();icons=new Map();attempted=new Set();wallpaper=null;removeScreenshots();
+ assetGeneration++;layout=data;pinned=new Set();originalPage=0;clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
  $('count').textContent=data.apps.length+' app · '+data.pages+' pagine · '+(isReal()?'iPhone USB':data.source);
  renderInventory();renderAll();status(data.source+' — '+data.protected.length+' elementi protetti. La Libreria app non è inclusa.');
 }
-function showPlan(data){proposal=data;proposedPage=0;$('plan-count').textContent=data.folders.length+' cartelle suggerite · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':'Offline');renderAll();status('Proposta pronta. Apri le cartelle a destra per verificare le app.');refreshAI();}
+function showPlan(data){proposal=data;proposedPage=0;$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':'Offline');renderAll();status('Proposta pronta. Apri le cartelle a destra per verificare le app.');refreshAI();}
 function visit(node,ids){if(!node)return;if(node.kind==='app')ids.add(node.id);else if(node.kind==='folder')for(const page of node.pages)for(const child of page)visit(child,ids);}
 function priorityIDs(){const ids=new Set();for(const node of layout.visual.dock)visit(node,ids);for(const node of layout.visual.pages[originalPage]||[])visit(node,ids);return [...ids];}
-async function fetchAssets(all=false){
- const ids=[...new Set([...priorityIDs(),...layout.apps.map(a=>a.id)])].filter(id=>all?!icons.has(id):!attempted.has(id));
- const total=all?ids.length:Math.min(ids.length,24);
- if(!total)return;
- for(let i=0;i<total;i+=24){
-   const batch=ids.slice(i,Math.min(i+24,total));status('Carico immagini locali ('+Math.min(i+batch.length,total)+'/'+total+')…');
-   let result;
-   try{result=await call('assets',{fingerprint:layout.fingerprint,ids:batch,wallpaper:i===0&&!wallpaper});}
-   catch(e){status('Home acquisita; immagini non disponibili: '+e.message,true);return;}
-   for(const id of batch)attempted.add(id);
-   for(const [id,png] of Object.entries(result.icons||{}))icons.set(id,png);
-   if(result.wallpaper)wallpaper=result.wallpaper;
-   renderAll();
- }
- status('Home acquisita. '+icons.size+' icone reali disponibili · '+(new Set(layout.apps.map(a=>a.id)).size-attempted.size)+' da caricare. Le icone mancanti hanno un segnaposto.');
+function visibleIDs(){
+ const out=new Set(priorityIDs());
+ if(proposal)for(const node of proposal.visual.pages[proposedPage]||[])visit(node,out);
+ if($('folder-dialog').open&&openFolder)for(const node of openFolder.pages[folderPage]||[])visit(node,out);
+ return [...out];
 }
+async function fetchAssets(retry=false){
+ if(!isReal()||assetBusy)return;
+ if(retry)attempted=new Set([...icons.keys()]);
+ const generation=assetGeneration;
+ assetBusy=true;controls();
+ try{
+   while(generation===assetGeneration&&isReal()){
+     const all=[...new Set(layout.apps.map(a=>a.id))];
+     const remaining=[...new Set([...visibleIDs(),...all])].filter(id=>!attempted.has(id));
+     if(!remaining.length)break;
+     const batch=remaining.slice(0,12);
+     $('asset-state').textContent='Caricamento icone: '+icons.size+' / '+all.length+' · puoi cambiare pagina.';
+     const first=!referenceRequested;referenceRequested=true;
+     let result;
+     try{result=await call('assets',{fingerprint:layout.fingerprint,ids:batch,wallpaper:first});}
+     catch(e){if(generation===assetGeneration)$('asset-state').textContent='Caricamento interrotto: '+e.message+' · premi Riprova icone.';return;}
+     if(generation!==assetGeneration)return;
+     for(const id of batch)attempted.add(id);
+     for(const [id,png] of Object.entries(result.icons||{}))icons.set(id,png);
+     if(result.reference)reference=result.reference;
+     renderAll();
+     if($('folder-dialog').open)renderFolder();
+   }
+   if(generation===assetGeneration&&isReal()){
+     const total=new Set(layout.apps.map(a=>a.id)).size;
+     $('asset-state').textContent=icons.size+' / '+total+' icone reali caricate'+(icons.size<total?' · '+(total-icons.size)+' mancanti; premi Riprova icone.':' · caricamento completato.');
+   }
+ }finally{
+   assetBusy=false;controls();
+   // If a new USB capture arrived while waiting, start its own queue.
+   if(generation!==assetGeneration&&isReal())fetchAssets();
+ }
+}
+$('native-reference').onclick=()=>{if(reference){$('reference-image').src='data:image/png;base64,'+reference;$('reference-dialog').showModal();}};
+$('close-reference').onclick=()=>$('reference-dialog').close();
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 async function refreshDiscovery(){
  const connection=$('connection');try{const d=await call('discover');
@@ -130,8 +156,8 @@ async function refreshDiscovery(){
  }catch(error){connection.textContent='Rilevamento non disponibile: '+error.message;}
 }
 $('discover').onclick=()=>run('Controllo connessione…',async()=>{await refreshDiscovery();status('Premi Leggi iPhone USB per acquisire la Home.');});
-$('usb').onclick=()=>run('Lettura USB in corso. Controlla l’iPhone...',async()=>{load(await call('usb'));await fetchAssets(false);});
-$('assets').onclick=()=>run('Carico icone reali…',()=>fetchAssets(true));
+$('usb').onclick=()=>run('Lettura USB in corso. Controlla l’iPhone...',async()=>{load(await call('usb'));fetchAssets();});
+$('assets').onclick=()=>fetchAssets(true);
 $('demo').onclick=()=>run('Carico dati simulati...',async()=>load(await call('demo')));
 $('import').onchange=()=>{const f=$('import').files[0];if(!f)return;run('Importazione...',async()=>{if(f.size>5*1024*1024)throw Error('File troppo grande (massimo 5 MB).');const b=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));load(await call('import',{data:btoa(s)}));$('import').value='';});};
 $('screenshot-input').onchange=()=>{const f=$('screenshot-input').files[0];if(!f||!layout)return;if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>15*1024*1024){status('Usa un’immagine PNG, JPEG o WebP fino a 15 MB.',true);return;}if(screenshots.has(originalPage))URL.revokeObjectURL(screenshots.get(originalPage));screenshots.set(originalPage,URL.createObjectURL(f));showScreenshot=true;$('screenshot-input').value='';renderAll();};
@@ -140,7 +166,8 @@ $('prev-original').onclick=()=>{originalPage--;showScreenshot=false;renderAll();
 $('next-original').onclick=()=>{originalPage++;showScreenshot=false;renderAll();};
 $('prev-proposed').onclick=()=>{proposedPage--;renderAll();};
 $('next-proposed').onclick=()=>{proposedPage++;renderAll();};
-$('plan').onclick=()=>run($('mode').value==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':'Genero la proposta...',async()=>{clearProposal();showPlan(await call('plan',{fingerprint:layout.fingerprint,pinned:[...pinned],mode:$('mode').value,preference:$('preference').value}));});
+$('plan').onclick=()=>run($('mode').value==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':'Genero la proposta...',async()=>{clearProposal();showPlan(await call('plan',{fingerprint:layout.fingerprint,pinned:[...pinned],mode:$('mode').value,strategy:$('strategy').value,preference:$('preference').value}));});
+$('strategy').onchange=()=>{clearProposal();renderAll();};
 $('mode').onchange=()=>{clearProposal();renderAll();};$('preference').oninput=()=>{clearProposal();renderAll();};
 $('snapshot').onclick=()=>run('Esporto il layout originale...',async()=>{const data=await call('snapshot',{fingerprint:layout.fingerprint});download('homepilot-original.plist',Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0)),'application/octet-stream');status('Snapshot originale esportato. Non è ancora un backup ripristinabile sul dispositivo.');});
 $('export').onclick=()=>{if(proposal)download('homepilot-proposal.json',JSON.stringify(proposal,null,2),'application/json');};

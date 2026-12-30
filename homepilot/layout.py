@@ -1,8 +1,11 @@
 """Read-only interpretation of the SpringBoard legacy icon layout."""
 from collections import Counter
 import hashlib
+import re
 import plistlib
 from .visual import make_visual
+
+UUID=re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",re.I)
 
 def parse_layout(raw):
     if not isinstance(raw, list) or not raw or any(not isinstance(page, list) for page in raw):
@@ -23,14 +26,18 @@ def parse_layout(raw):
             display = item.get("displayIdentifier")
             bundle = item.get("bundleIdentifier")
             kind = item.get("listType", "application")
-            if (isinstance(display,str) and display and
-                (bundle is None or bundle == display) and
+            identifier=bundle if isinstance(bundle,str) and bundle else display
+            if (isinstance(identifier,str) and identifier and not UUID.fullmatch(identifier) and
+                (bundle is None or display is None or bundle == display or (isinstance(display,str) and UUID.fullmatch(display) and bool(item.get("displayName")))) and
                 kind in ("application","app",None) and
-                not any(k in item for k in ("iconLists","widget","widgetIdentifier","userSelectedElementIdentifier","webClipIdentifier","iconSize"))
+                not any(k in item for k in ("iconLists","widget","widgetIdentifier","userSelectedElementIdentifier","webClipIdentifier","webClipURL","iconSize"))
                 and item.get("iconType", "application") in ("application","app",None)):
-                apps.append({"ref": ref,"id": display,"name": name,"location":location,"dock":is_dock})
+                apps.append({"ref": ref,"id": identifier,"name": name if not UUID.fullmatch(name) else identifier,"location":location,"dock":is_dock})
             else:
-                protected.append({"name":name,"location":location,"ref":ref})
+                # UUIDs alone do not describe an actionable app. Preserve the entry without a cryptic label.
+                special_name="Elemento protetto" if UUID.fullmatch(name) else name
+                if item.get("widgetIdentifier") or kind in ("widget","widgetStack"): special_name=str(item.get("displayName") or "Widget")
+                protected.append({"name":special_name,"location":location,"ref":ref})
     for i, page in enumerate(raw):
         walk(page, "Dock" if i == 0 else f"Pagina {i}", i == 0, [i])
     # Repeated bundle IDs cannot safely be treated as unique installed apps; keep every occurrence identifiable.

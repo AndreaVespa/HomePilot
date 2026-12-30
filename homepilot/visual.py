@@ -40,7 +40,7 @@ def anchored_refs(visual, pinned):
                 result.update(c["ref"] for c in children if c["kind"]=="app")
     return result
 
-def make_proposal_visual(visual, folders, retained):
+def make_proposal_visual(visual, folders, retained, direct=()):
     locked={a["ref"] for a in retained}
     capacity=visual["capacity"]
     pages=[]
@@ -57,6 +57,8 @@ def make_proposal_visual(visual, folders, retained):
         def as_node(a): return {"kind":"app","name":a["name"],"id":a["id"],"ref":a["ref"]}
         suggested.append({"kind":"folder","ref":f"suggested-{index}","name":folder["name"],
                           "pages":[[as_node(a) for a in page] for page in folder["folder_pages"]]})
+    # Leave unique and uncertain apps directly accessible rather than inventing a mixed catch-all folder.
+    suggested.extend({"kind":"app","name":a["name"],"id":a["id"],"ref":a["ref"]} for a in direct)
     for folder in suggested:
         slot=next(((p,i) for p,page in enumerate(pages) for i,cell in enumerate(page) if cell is None),None)
         if slot is None:

@@ -1,6 +1,6 @@
 """Private loopback web UI, no external scripts or network server exposure."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import asyncio, base64, json, plistlib, secrets, threading, webbrowser
+import asyncio, base64, json, plistlib, secrets, threading, webbrowser, os, subprocess, sys
 from pathlib import Path
 from .device import read_usb, read_visual_assets
 from .discovery import discover
@@ -12,6 +12,7 @@ WEB = Path(__file__).parent / "web"
 TOKEN = secrets.token_urlsafe(32)
 MAX_BODY = 8*1024*1024
 state_lock = threading.Lock()
+device_lock = threading.Lock()
 state = {}
 
 def capture(raw, source):
@@ -60,7 +61,8 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/discover": result=asyncio.run(discover())
             elif self.path=="/api/ai-status": result=ai_status()
             elif self.path=="/api/ai-test": result=test_local_ai()
-            elif self.path=="/api/usb": result=capture(asyncio.run(read_usb()),"iPhone USB · lettura reale")
+            elif self.path=="/api/usb":
+                with device_lock: result=capture(asyncio.run(read_usb()),"iPhone USB · lettura reale")
             elif self.path=="/api/import":
                 data=base64.b64decode(body["data"],validate=True)
                 raw=plistlib.loads(data) if not data.lstrip().startswith(b"[") else json.loads(data)
@@ -77,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Elenco icone non valido.")
                     if not set(ids)<={a["id"] for a in current["layout"]["apps"]}:
                         raise ValueError("Icone non presenti nel layout.")
-                    result=asyncio.run(read_visual_assets(current["layout"]["fingerprint"],ids,body.get("wallpaper") is True))
+                    with device_lock: result=asyncio.run(read_visual_assets(current["layout"]["fingerprint"],ids,body.get("wallpaper") is True))
                 elif self.path=="/api/snapshot":
                     result={"base64":base64.b64encode(plistlib.dumps(current["raw"],fmt=plistlib.FMT_BINARY)).decode()}
                 else:
@@ -89,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
                     preference=body.get("preference","")
                     if not isinstance(preference,str): raise ValueError("Preferenza non valida.")
                     assignments=ollama_assign(current["layout"],pinned,preference) if mode=="ollama" else None
-                    result=build_plan(current["layout"],pinned,assignments)
+                    result=build_plan(current["layout"],pinned,assignments,strategy=body.get("strategy","balanced"))
                     result["mode"]=mode
             else:
                 self.respond({"error":"Funzione inesistente."},404); return
@@ -97,10 +99,26 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self.respond({"error":str(exc) or type(exc).__name__},400)
 
+def open_desktop(url):
+    # Edge app mode provides a dedicated window without browser Chrome.
+    if sys.platform=="win32":
+        roots=(os.environ.get("PROGRAMFILES(X86)"),os.environ.get("PROGRAMFILES"),os.environ.get("LOCALAPPDATA"))
+        for root in roots:
+            if not root: continue
+            edge=Path(root)/"Microsoft"/"Edge"/"Application"/"msedge.exe"
+            if edge.is_file():
+                profile=Path(os.environ["LOCALAPPDATA"])/"HomePilot"/"EdgeProfile"
+                try:
+                    subprocess.Popen([str(edge),f"--app={url}",f"--user-data-dir={profile}","--no-first-run"])
+                    return
+                except OSError:
+                    pass
+    webbrowser.open(url)
+
 if __name__=="__main__":
     with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
         url=f"http://127.0.0.1:{server.server_port}/"
-        print("HomePilot 0.2.0 · "+url+" (Ctrl+C per chiudere)",flush=True)
-        webbrowser.open(url)
+        print("HomePilot 0.3.0 · "+url+" (Ctrl+C per chiudere)",flush=True)
+        open_desktop(url)
         try: server.serve_forever()
         except KeyboardInterrupt: pass

@@ -78,7 +78,7 @@ class AssetsTest(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules,{"pymobiledevice3.lockdown":provider,"pymobiledevice3.services.springboard":services,"pymobiledevice3.usbmux":usb}):
             result=await read_visual_assets(layout["fingerprint"],[layout["apps"][0]["id"]],True)
             self.assertEqual(base64.b64decode(result["icons"][layout["apps"][0]["id"]]),png)
-            self.assertEqual(base64.b64decode(result["wallpaper"]),png)
+            self.assertEqual(base64.b64decode(result["reference"]),png)
             with self.assertRaises(ValueError):
                 await read_visual_assets("stale",[layout["apps"][0]["id"]])
         service.get_icon_pngdata.assert_awaited_once()

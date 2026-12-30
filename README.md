@@ -1,4 +1,4 @@
-# HomePilot — v0.2.0
+# HomePilot — v0.3.0
 
 Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. La versione 0.1 è esclusivamente in lettura: non cambia la Home, non apre app e non invia eventi touch.
 
@@ -75,3 +75,13 @@ Le prime 24 icone vengono richieste automaticamente al dispositivo dopo la lettu
 Per aggiornare una versione già installata, chiudi HomePilot e **sovrascrivi i file del progetto nella cartella originale**, lasciando intatta `.venv`. Se hai estratto in un'altra cartella, esegui `Update-Existing-HomePilot.cmd` e indica la cartella originale. Non ripetere l'installazione di Python o Ollama. Lo script Setup verifica anche la dipendenza esistente prima di installarla.
 
 La nuova interfaccia indica lo stato di Ollama, se il modello locale è installato e se è caricato in memoria. **Test AI** invia una breve richiesta senza dati dell'iPhone e verifica che il modello risponda. Il modello non deve essere già caricato in memoria: viene avviato quando richiesto.
+
+## v0.3.0 — cartella permanente, finestra dedicata e rendering corretto
+
+**Una sola configurazione:** estrai l'archivio e avvia `Install-Permanent.cmd`. Copia i file in Documenti\HomePilot (cartella Documenti effettiva di Windows), crea un collegamento Desktop e prepara l'ambiente Python in `%LOCALAPPDATA%\HomePilot\venv`. La migrazione può installare le dipendenze in questo ambiente una sola volta; tutti gli aggiornamenti futuri riutilizzano quel percorso. Ollama e il modello già presenti non vengono reinstallati o riscaricati.
+
+Per avere aggiornamenti senza ZIP, avvia `Collega-GitHub.cmd` dalla cartella permanente. Il collegamento può richiedere l'autenticazione nel browser e l'installazione una tantum della CLI GitHub. Crea esclusivamente il repository privato AndreaVespa/HomePilot (non sovrascrive repository preesistenti). Dopo che esiste, comunicare il suo URL. Per scaricare le modifiche, chiudi HomePilot e avvia `Aggiorna-HomePilot.cmd` (pull fast-forward, riavvio). Il refresh della pagina può mostrare i file frontend già aggiornati, ma le modifiche Python necessitano del riavvio del processo. Nessuna sincronizzazione diretta del filesystem Windows dalla sessione Codex cloud.
+
+HomePilot si apre in una finestra app di Edge su Windows, usando un profilo dedicato; se Edge non è disponibile apre il browser predefinito. Nessuna nuova dipendenza grafica.
+
+La ricostruzione usa intenzionalmente uno sfondo neutro: il servizio Apple può restituire un'anteprima già comprensiva di icone; questa viene visualizzata in un pannello separato, non sotto la griglia. Il caricamento delle icone procede in background, dando priorità alle pagine visibili; si può navigare e generare il piano contemporaneamente. Il motore bilanciato crea cartelle con categorie più specifiche, mantiene separate le app non classificate o uniche, e suddivide i raggruppamenti troppo grandi. La modalità compatta resta disponibile. Il mirroring live e l'applicazione del piano restano da realizzare.

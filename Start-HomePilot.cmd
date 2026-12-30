@@ -1,8 +1,9 @@
 @echo off
 cd /d "%~dp0"
-if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" -m homepilot
-) else (
-  py -3.12 -m homepilot
+call Prepare-Environment.cmd
+if errorlevel 1 (
+  pause
+  exit /b 1
 )
+"%LOCALAPPDATA%\HomePilot\venv\Scripts\python.exe" -m homepilot
 pause
