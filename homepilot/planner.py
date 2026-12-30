@@ -71,23 +71,29 @@ def offline_category(app):
     return known_category(app) or "Altro"
 
 
-def build_plan(layout, pinned, assignments=None, strategy="compact", manual_refs=()):
+def build_plan(layout, pinned, assignments=None, strategy="compact", manual_refs=(), favorites=(), learned=None):
     if strategy not in ("balanced","compact"): raise ValueError("Strategia non valida.")
     if not isinstance(pinned,list) or any(not isinstance(x,str) for x in pinned):
         raise ValueError("Preferenze non valide.")
     known = {a["ref"] for a in layout["apps"]}
     if not set(pinned) <= known:
         raise ValueError("Riferimenti app sconosciuti.")
+    if not isinstance(favorites,(list,tuple)) or any(not isinstance(x,str) for x in favorites) or not set(favorites)<=known:
+        raise ValueError("App rapide non valide.")
     items = eligible(layout,pinned)
+    learned=learned or {}
+    favorite_refs=set(favorites)&{a["ref"] for a in items}
     expected = {a["ref"] for a in items}
     if assignments is None:
-        assignments = {a["ref"]: offline_category(a) for a in items}
+        assignments = {a["ref"]: learned.get(a["id"],offline_category(a)) for a in items}
     if not isinstance(assignments,dict) or set(assignments) != expected or any(c not in CATEGORIES for c in assignments.values()):
         raise ValueError("Classificazione incompleta o categorie non valide.")
     groups = defaultdict(list)
     for a in items:
-        groups[assignments[a["ref"]]].append(a)
-    folders, direct = [], []
+        if a["ref"] not in favorite_refs:
+            groups[assignments[a["ref"]]].append(a)
+    quick=[a for a in items if a["ref"] in favorite_refs]
+    folders, direct = [], list(quick)
     for cat,apps in sorted(groups.items(),key=lambda g:(g[0]=="Altro",g[0])):
         if cat=="Altro" or (strategy=="balanced" and len(apps)==1):
             direct.extend(apps)
@@ -99,10 +105,10 @@ def build_plan(layout, pinned, assignments=None, strategy="compact", manual_refs
     effective=anchored_refs(layout["visual"], pinned)
     retained = [a for a in layout["apps"] if a["dock"] or a["ref"] in effective]
     return {"fingerprint":layout["fingerprint"],"folders":folders,"retained":retained,
-            "protected":layout["protected"],"app_count":len(items)+len(retained),"direct":direct,"strategy":strategy,
-            "preview_only":True,"visual":make_proposal_visual(layout["visual"],folders,retained,direct),
+            "protected":layout["protected"],"app_count":len(items)+len(retained),"direct":direct,"strategy":strategy,"favorites":list(favorites),"quick_count":len(quick),
+            "preview_only":True,"visual":make_proposal_visual(layout["visual"],folders,retained,direct,priority_refs=favorite_refs),
             "categories":list(CATEGORIES),"classification":[{"ref":a["ref"],"name":a["name"],"category":assignments[a["ref"]],
-                               "source":"Manuale" if a["ref"] in manual_refs else "Catalogo" if known_category(a) else ("Da verificare" if assignments[a["ref"]]=="Altro" else "AI")} for a in items]}
+                               "source":"Manuale" if a["ref"] in manual_refs else "Memoria" if a["id"] in learned and assignments[a["ref"]]==learned[a["id"]] else "Catalogo" if known_category(a) else ("Da verificare" if assignments[a["ref"]]=="Altro" else "AI")} for a in items]}
 
 class RejectRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -119,13 +125,14 @@ def _request(path, payload=None, timeout=180):
     except (OSError,ValueError) as exc:
         raise RuntimeError("Ollama locale non disponibile o risposta non valida. Avvia Ollama e scarica qwen3:4b.") from exc
 
-def ollama_assign(layout, pinned, preference=""):
+def ollama_assign(layout, pinned, preference="", learned=None):
     items = eligible(layout,pinned)
     if not items:
         return {}
     # Stable app identities cannot be reassigned by the model. Ask it only about
     # the remaining apps, to avoid diluting context and hallucinating categories.
-    result = {a["ref"]:known_category(a) for a in items if known_category(a)}
+    learned=learned or {}
+    result = {a["ref"]:learned.get(a["id"],known_category(a)) for a in items if a["id"] in learned or known_category(a)}
     items = [a for a in items if a["ref"] not in result]
     if not items:
         return result

@@ -6,6 +6,7 @@ from .device import read_usb, read_visual_assets
 from .discovery import discover
 from .layout import parse_layout
 from .planner import build_plan, ollama_assign, ai_status, test_local_ai
+from .preferences import Preferences, empty, valid_id
 from .sample import DEMO
 from .visual import move_preview
 from . import __version__
@@ -17,6 +18,7 @@ state_lock = threading.Lock()
 device_lock = threading.Lock()
 state = {}
 MAX_ICON_CACHE = 24 * 1024 * 1024
+preferences=Preferences()
 
 def capture(raw, source, serial=None):
     layout = parse_layout(raw)
@@ -34,11 +36,35 @@ def require_current(current):
     if state.get("capture_id")!=current["capture_id"]:
         raise ValueError("Acquisizione cambiata. Rileggi la Home.")
 
-def store_plan(current, plan, pinned, preference, expected_revision=None):
+def memory_for(current):
+    if not current or not current["source"].startswith("iPhone USB"):
+        return empty(),None
+    try: return preferences.read(),None
+    except RuntimeError as exc: return empty(),str(exc)
+
+def memory_summary(current):
+    memory,warning=memory_for(current)
+    real=bool(current and current["source"].startswith("iPhone USB"))
+    favorites=[a["ref"] for a in current["layout"]["apps"] if not a["dock"] and a["id"] in memory["favorites"]] if real else []
+    return {"enabled":real,"category_count":len(memory["categories"]),"favorite_count":len(memory["favorites"]),
+            "favorites":favorites,"warning":warning}
+
+def category_updates(layout, changes):
+    by_ref={a["ref"]:a["id"] for a in layout["apps"]}
+    grouped={}
+    for ref,category in changes.items():
+        ident=by_ref[ref]
+        if valid_id(ident): grouped.setdefault(ident,set()).add(category)
+    return {ident:next(iter(values)) for ident,values in grouped.items() if len(values)==1}
+
+def store_plan(current, plan, pinned, preference, expected_revision=None, save=None):
     with state_lock:
         require_current(current)
         if expected_revision is not None and state["revision"]!=expected_revision:
             raise ValueError("La proposta è cambiata. Aggiorna la pagina.")
+        if save is not None:
+            try: save()
+            except (RuntimeError,ValueError) as exc: plan["memory_warning"]=str(exc)
         state["revision"]+=1
         plan.update(revision=state["revision"])
         state.update(plan=plan,pinned=pinned,preference=preference)
@@ -83,6 +109,18 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/discover": result=asyncio.run(discover())
             elif self.path=="/api/ai-status": result=ai_status()
             elif self.path=="/api/ai-test": result=test_local_ai()
+            elif self.path=="/api/memory":
+                with state_lock: result=memory_summary(state)
+            elif self.path=="/api/memory-reset":
+                if body.get("confirm") is not True:
+                    raise ValueError("Conferma necessaria.")
+                with state_lock:
+                    if not state or not state["source"].startswith("iPhone USB"):
+                        raise ValueError("Acquisisci un iPhone reale per gestire la memoria.")
+                    preferences.reset()
+                    state["plan"]=None
+                    state["revision"]+=1
+                    result=memory_summary(state)
             elif self.path=="/api/session":
                 with state_lock:
                     result={"layout":public_capture(state),"plan":state["plan"],"pinned":state["pinned"],
@@ -148,21 +186,52 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Non puoi riclassificare app bloccate o sconosciute.")
                     assignments.update(changes)
                     manual={a["ref"] for a in plan["classification"] if a["source"]=="Manuale"} | set(changes)
-                    result=build_plan(current["layout"],current["pinned"],assignments,plan["strategy"],manual)
+                    memory,warning=memory_for(current)
+                    result=build_plan(current["layout"],current["pinned"],assignments,plan["strategy"],manual,
+                                      favorites=plan.get("favorites",[]),learned=memory["categories"])
                     result["mode"]=plan["mode"]
-                    result=store_plan(current,result,current["pinned"],current["preference"],current["revision"])
+                    result["requested_mode"]=plan.get("requested_mode",plan["mode"])
+                    if "ai_warning" in plan: result["ai_warning"]=plan["ai_warning"]
+                    save=None
+                    if body.get("remember") is True and current["source"].startswith("iPhone USB"):
+                        updates=category_updates(current["layout"],changes)
+                        if updates: save=lambda:preferences.update(categories=updates)
+                        if len(updates)<len({a["id"] for a in current["layout"]["apps"] if a["ref"] in changes}):
+                            result["memory_warning"]="Alcune correzioni contrastanti o prive di bundle ID valido non sono state memorizzate."
+                    if warning: result["memory_warning"]=warning
+                    result=store_plan(current,result,current["pinned"],current["preference"],current["revision"],save)
                 else:
                     pinned=body.get("pinned",[])
+                    favorites=body.get("favorites",[])
                     # Validate preferences before invoking the model.
-                    build_plan(current["layout"],pinned)
+                    build_plan(current["layout"],pinned,favorites=favorites,strategy=body.get("strategy","balanced"))
                     mode=body.get("mode")
                     if mode not in ("offline","ollama"): raise ValueError("Metodo sconosciuto.")
                     preference=body.get("preference","")
                     if not isinstance(preference,str): raise ValueError("Preferenza non valida.")
-                    assignments=ollama_assign(current["layout"],pinned,preference) if mode=="ollama" else None
-                    result=build_plan(current["layout"],pinned,assignments,strategy=body.get("strategy","balanced"))
-                    result["mode"]=mode
-                    result=store_plan(current,result,pinned,preference,current["revision"])
+                    memory,warning=memory_for(current)
+                    assignments=None
+                    ai_warning=None
+                    actual_mode=mode
+                    if mode=="ollama":
+                        try:
+                            assignments=ollama_assign(current["layout"],pinned,preference,learned=memory["categories"])
+                        except RuntimeError:
+                            actual_mode="offline"
+                            ai_warning="Ollama non ha completato la classificazione. Proposta generata con memoria e catalogo locale; le app sconosciute restano singole."
+                    result=build_plan(current["layout"],pinned,assignments,strategy=body.get("strategy","balanced"),
+                                      favorites=favorites,learned=memory["categories"])
+                    result["mode"]=actual_mode
+                    result["requested_mode"]=mode
+                    if ai_warning: result["ai_warning"]=ai_warning
+                    if warning: result["memory_warning"]=warning
+                    save=None
+                    if body.get("remember_favorites") is True and current["source"].startswith("iPhone USB"):
+                        apps=[a for a in current["layout"]["apps"] if not a["dock"] and valid_id(a["id"])]
+                        visible={a["id"] for a in apps}
+                        quick=list(dict.fromkeys(a["id"] for a in apps if a["ref"] in favorites))
+                        save=lambda:preferences.update(favorites=quick,visible_ids=visible)
+                    result=store_plan(current,result,pinned,preference,current["revision"],save)
             else:
                 self.respond({"error":"Funzione inesistente."},404); return
             self.respond(result)

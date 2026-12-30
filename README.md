@@ -1,4 +1,4 @@
-# HomePilot — v0.4.0
+# HomePilot — v0.6.0
 
 Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. La versione attuale è esclusivamente in lettura: non cambia la Home, non apre app e non invia eventi touch.
 
@@ -103,4 +103,15 @@ La ricostruzione usa intenzionalmente uno sfondo neutro: il servizio Apple può 
 - La lista delle categorie è ricercabile e modificabile. L'anteprima viene ricalcolata localmente senza Ollama; le correzioni sono marcate Manuale. Una nuova generazione riparte dalle categorie suggerite. La riclassificazione ricompone le pagine.
 - Si possono trascinare cartelle suggerite e app singole nella stessa pagina, scambiando celle libere o modificabili; Dock, ancore e cartelle protette non si spostano. L'esportazione include le posizioni simulate aggiornate. Le pagine sono navigabili anche cliccando i puntini sotto la griglia.
 - Nessuna nuova dipendenza, modifica al telefono o installazione del modello. Il passaggio futuro all'applicazione reale richiederà verifica su iPhone autorizzato.
+
+
+
+## v0.6.0 — memoria personale e accesso rapido
+
+- Su un'acquisizione USB reale, le correzioni esplicitamente confermate con "Ricorda le mie correzioni sul PC" vengono salvate per bundle ID esatto. La memoria ha precedenza sul catalogo e su Ollama, anche dopo aver riavviato HomePilot. Il modello non viene riaddestrato.
+- Nell'inventario, ★ mantiene un'app singola nelle prime celle libere della proposta; il blocco tradizionale mantiene invece la posizione originale e ha precedenza. Le app rapide selezionate si possono ricordare quando si genera la proposta. Le posizioni trascinate restano solo nella sessione corrente.
+- File locale: `%LOCALAPPDATA%\HomePilot\preferences.json`. Contiene esclusivamente bundle ID delle app preferite e categorie confermate, senza seriale del telefono, screenshot, layout o credenziali. È fuori dalla cartella Git. Demo e import non leggono né scrivono questa memoria personale. Ripristina memoria richiede conferma e cancella le preferenze, non i dati del telefono.
+- La scrittura è atomica, con validazione e limiti. Un file corrotto non viene sovrascritto implicitamente; la generazione continua senza memoria e mostra l'avviso. Le correzioni con bundle ID contrastanti nella stessa operazione non vengono memorizzate.
+- Se Ollama non restituisce una classificazione valida, la proposta viene generata con memoria e catalogo offline, indicando chiaramente il fallback. Le app non riconosciute restano singole.
+- Nessuna nuova dipendenza. Esegui `Aggiorna-HomePilot.cmd` dopo aver chiuso il servizio.
 

@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=homepilot-token]').content;
-let layout=null, proposal=null, pinned=new Set(), busy=false;
+let layout=null, proposal=null, pinned=new Set(), favorites=new Set(), busy=false;
 let originalPage=0,proposedPage=0,folderPage=0,openFolder=null,folderOriginal=false;
 let icons=new Map(),reference=null,attempted=new Set(),screenshots=new Map(),showScreenshot=false;
 let assetBusy=false,referenceRequested=false,assetGeneration=0;
@@ -12,6 +12,7 @@ async function call(path,body={}){if(body.fingerprint&&layout)body={...body,capt
 function isReal(){return layout&&layout.source.startsWith('iPhone USB');}
 function controls(){
  for(const id of ['usb','demo','import','mode','strategy','discover','ai-test'])$(id).disabled=busy;
+ for(const id of ['remember-category','remember-favorites','reset-memory'])$(id).disabled=busy||!isReal();
  $('plan').disabled=busy||!layout;$('snapshot').disabled=busy||!layout;$('export').disabled=busy||!proposal;
  $('assets').disabled=assetBusy||!isReal()||(layout.apps.every(a=>icons.has(a.id))&&!!reference);
  $('apply-changes').disabled=busy||!proposal||!changes.size;
@@ -50,6 +51,11 @@ function togglePin(ref){
  pinned.has(ref)?pinned.delete(ref):pinned.add(ref);
  clearProposal();renderInventory();renderAll();if($('folder-dialog').open)renderFolder();controls();
 }
+function toggleFavorite(ref){
+ if(busy)return;
+ favorites.has(ref)?favorites.delete(ref):favorites.add(ref);
+ clearProposal();renderInventory();renderAll();
+}
 function tile(node,isOriginal,detail=false){
  if(!node)return el('div',undefined,'slot');
  const clickable=node.kind==='folder'||(isOriginal&&node.kind==='app'&&!layout.apps.find(a=>a.ref===node.ref)?.dock);
@@ -58,6 +64,7 @@ function tile(node,isOriginal,detail=false){
  n.title=node.kind==='protected'?node.name+' (elemento protetto)':node.name;
  if(node.kind==='folder'){n.setAttribute('aria-label','Apri cartella '+node.name);n.onclick=()=>openFolderDialog(node,isOriginal);}
  else if(clickable){n.dataset.pinnable='true';n.setAttribute('aria-label',(pinned.has(node.ref)?'Sblocca ':'Mantieni ')+node.name);n.setAttribute('aria-pressed',String(pinned.has(node.ref)));n.onclick=()=>togglePin(node.ref);if(pinned.has(node.ref))n.classList.add('pinned');}
+ if(node.kind==='app'&&favorites.has(node.ref)&&!pinned.has(node.ref))n.classList.add('favorite');
  if(busy&&clickable&&node.kind==='app')n.disabled=true;
  return n;
 }
@@ -103,7 +110,7 @@ function renderAll(){
  $('page-original').textContent=layout?'Pagina '+(originalPage+1)+' / '+Math.max(1,layout.visual.pages.length):'—';
  $('page-proposed').textContent=proposal?'Pagina '+(proposedPage+1)+' / '+Math.max(1,proposal.visual.pages.length):'—';
  $('visual-source').textContent=showScreenshot?'Screenshot importato · puoi tornare alla ricostruzione.':layout?(isReal()?icons.size+' icone reali caricate'+' · ricostruzione su sfondo neutro':'Ricostruzione da '+layout.source)+(layout.protected.length?' · elementi speciali indicativi':''):'Ricostruzione delle icone e cartelle dalla Home acquisita.';
- $('pin-count').textContent=pinned.size?'· '+pinned.size+' app selezionate':'';
+ $('pin-count').textContent='· '+pinned.size+' bloccate · '+favorites.size+' rapide';
  controls();
 }
 function renderFolder(){
@@ -115,16 +122,19 @@ function renderFolder(){
 function openFolderDialog(node,isOriginal){openFolder=node;folderOriginal=isOriginal;folderPage=0;renderFolder();if(!$('folder-dialog').open)$('folder-dialog').showModal();}
 $('close-folder').onclick=()=>$('folder-dialog').close();
 $('prev-folder').onclick=()=>{folderPage--;renderFolder();};$('next-folder').onclick=()=>{folderPage++;renderFolder();};
-function clearProposal(){changes.clear();for(const id of ['protected-review','classification-review']){$(id).hidden=true;$(id).open=false;}proposal=null;proposedPage=0;$('plan-count').textContent='Genera una nuova organizzazione';screen($('proposed-phone'),null,0,false);}
+function clearProposal(){changes.clear();$('plan-warning').hidden=true;$('plan-warning').textContent='';for(const id of ['protected-review','classification-review']){$(id).hidden=true;$(id).open=false;}proposal=null;proposedPage=0;$('plan-count').textContent='Genera una nuova organizzazione';screen($('proposed-phone'),null,0,false);}
 function renderInventory(){
  const curr=$('current');curr.replaceChildren();curr.className='';if(!layout){curr.textContent='Nessun layout acquisito.';return;}
  const by=new Map();for(const a of layout.apps){if(!by.has(a.location))by.set(a.location,[]);by.get(a.location).push(a);}
  const query=$('inventory-search').value.trim().toLocaleLowerCase('it');
  for(const [name,all] of by){const items=all.filter(a=>a.name.toLocaleLowerCase('it').includes(query));if(!items.length)continue;const section=el('div',undefined,'group');section.append(el('h3',name));const list=el('div',undefined,'items');
- for(const a of items){const row=el('label',undefined,'item');const box=el('input');box.type='checkbox';box.dataset.dock=String(a.dock);box.disabled=a.dock||busy;box.checked=a.dock||pinned.has(a.ref);box.setAttribute('aria-label','Mantieni '+a.name);box.onchange=()=>togglePin(a.ref);row.append(box,el('span',a.name));list.append(row);}section.append(list);curr.append(section);}
+ for(const a of items){const row=el('div',undefined,'item pref-item');
+ const pinLabel=el('label',undefined,'pin-label');const box=el('input');box.type='checkbox';box.dataset.dock=String(a.dock);box.disabled=a.dock||busy;box.checked=a.dock||pinned.has(a.ref);box.setAttribute('aria-label','Blocca posizione '+a.name);box.onchange=()=>togglePin(a.ref);pinLabel.append(box,el('span',a.name));
+ const star=el('input');star.type='checkbox';star.dataset.dock=String(a.dock);star.checked=favorites.has(a.ref);star.disabled=a.dock||busy;star.setAttribute('aria-label','Accesso rapido '+a.name);star.onchange=()=>toggleFavorite(a.ref);const starLabel=el('label',undefined,'favorite-toggle');starLabel.title='Accesso rapido: '+a.name;starLabel.append(star,el('span','★'));row.append(pinLabel,starLabel);list.append(row);}section.append(list);curr.append(section);}
 }
 function load(data){
- assetGeneration++;assetInterrupted=false;layout=data;pinned=new Set();originalPage=0;$('inventory-search').value='';$('classification-search').value='';clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
+ assetGeneration++;assetInterrupted=false;layout=data;pinned=new Set();favorites=new Set();originalPage=0;$('inventory-search').value='';$('classification-search').value='';clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
+ $('memory-status').textContent=isReal()?'Leggo le preferenze locali…':'La demo e i file importati non modificano la memoria locale.';
  $('count').textContent=data.apps.length+' app · '+data.pages+' pagine · '+(isReal()?'iPhone USB':data.source);
  renderInventory();renderAll();status(data.source+' — '+data.protected.length+' elementi protetti. La Libreria app non è inclusa.');
 }
@@ -155,11 +165,11 @@ $('classification-search').oninput=()=>{if(proposal)renderReview(proposal);};
 $('inventory-search').oninput=renderInventory;
 $('discard-changes').onclick=()=>{changes.clear();if(proposal){renderReview(proposal);renderAll();}controls();};
 $('apply-changes').onclick=()=>run('Aggiorno la proposta senza usare Ollama…',async()=>{
- const data=await call('revise',{fingerprint:layout.fingerprint,revision:proposal.revision,changes:Object.fromEntries(changes)});
- changes.clear();showPlan(data);$('classification-review').open=true;status('Correzioni applicate all’anteprima. Nessuna modifica all’iPhone.');
+ const data=await call('revise',{fingerprint:layout.fingerprint,revision:proposal.revision,changes:Object.fromEntries(changes),remember:$('remember-category').checked&&isReal()});
+ changes.clear();showPlan(data);$('classification-review').open=true;status('Correzioni applicate all’anteprima. Nessuna modifica all’iPhone.');await refreshMemory(false);
 });
 
-function showPlan(data){changes.clear();proposal=data;renderReview(data);proposedPage=0;$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':'Offline');renderAll();status('Proposta pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
+function showPlan(data){changes.clear();proposal=data;favorites=new Set(data.favorites||[]);renderReview(data);renderInventory();proposedPage=0;const warnings=[data.ai_warning,data.memory_warning].filter(Boolean);$('plan-warning').hidden=!warnings.length;$('plan-warning').textContent=warnings.join(' ');$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+(data.quick_count||0)+' rapide · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':'Offline');renderAll();status('Proposta pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
 function visit(node,ids){if(!node)return;if(node.kind==='app')ids.add(node.id);else if(node.kind==='folder')for(const page of node.pages)for(const child of page)visit(child,ids);}
 function priorityIDs(){const ids=new Set();for(const node of layout.visual.dock)visit(node,ids);for(const node of layout.visual.pages[originalPage]||[])visit(node,ids);return [...ids];}
 function visibleIDs(){
@@ -224,7 +234,7 @@ async function refreshDiscovery(){
  finally{discoverBusy=false;}
 }
 $('discover').onclick=()=>run('Controllo connessione…',async()=>{await refreshDiscovery();status('Premi Leggi iPhone USB per acquisire la Home.');});
-$('usb').onclick=()=>run('Lettura USB in corso. Controlla l’iPhone...',async()=>{load(await call('usb'));fetchAssets();refreshDiscovery();});
+$('usb').onclick=()=>run('Lettura USB in corso. Controlla l’iPhone...',async()=>{load(await call('usb'));await refreshMemory(true);fetchAssets();refreshDiscovery();});
 $('assets').onclick=()=>fetchAssets(true);
 $('demo').onclick=()=>run('Carico dati simulati...',async()=>load(await call('demo')));
 $('import').onchange=()=>{const f=$('import').files[0];if(!f)return;run('Importazione...',async()=>{if(f.size>5*1024*1024)throw Error('File troppo grande (massimo 5 MB).');const b=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));load(await call('import',{data:btoa(s)}));$('import').value='';});};
@@ -234,7 +244,7 @@ $('prev-original').onclick=()=>{originalPage--;showScreenshot=false;renderAll();
 $('next-original').onclick=()=>{originalPage++;showScreenshot=false;renderAll();};
 $('prev-proposed').onclick=()=>{proposedPage--;renderAll();};
 $('next-proposed').onclick=()=>{proposedPage++;renderAll();};
-$('plan').onclick=()=>run($('mode').value==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':'Genero la proposta...',async()=>{clearProposal();showPlan(await call('plan',{fingerprint:layout.fingerprint,pinned:[...pinned],mode:$('mode').value,strategy:$('strategy').value,preference:$('preference').value}));});
+$('plan').onclick=()=>run($('mode').value==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':'Genero la proposta...',async()=>{clearProposal();showPlan(await call('plan',{fingerprint:layout.fingerprint,pinned:[...pinned],favorites:[...favorites],remember_favorites:$('remember-favorites').checked&&isReal(),mode:$('mode').value,strategy:$('strategy').value,preference:$('preference').value}));await refreshMemory(false);});
 $('strategy').onchange=()=>{clearProposal();renderAll();};
 $('mode').onchange=()=>{clearProposal();renderAll();};$('preference').oninput=()=>{clearProposal();renderAll();};
 $('snapshot').onclick=()=>run('Esporto il layout originale...',async()=>{const data=await call('snapshot',{fingerprint:layout.fingerprint});download('homepilot-original.plist',Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0)),'application/octet-stream');status('Snapshot originale esportato. Non è ancora un backup ripristinabile sul dispositivo.');});
@@ -248,6 +258,20 @@ async function refreshAI(){
  }catch(e){target.textContent='Stato AI non disponibile.';}
 }
 $('ai-test').onclick=()=>run('Test di inferenza locale in corso…',async()=>{const r=await call('ai-test');status('✓ Inferenza locale riuscita: '+r.reply);await refreshAI();});
+async function refreshMemory(applyFavorites=false){
+ const id=layout?.capture_id;
+ if(!isReal())return;
+ try{
+   const data=await call('memory');
+   if(layout?.capture_id!==id)return;
+   $('memory-status').textContent=data.warning||data.category_count+' categorie ricordate · '+data.favorite_count+' app rapide salvate sul PC.';
+   if(applyFavorites){favorites=new Set(data.favorites||[]);renderInventory();renderAll();}
+ }catch(e){if(layout?.capture_id===id)$('memory-status').textContent='Memoria non disponibile: '+e.message;}
+}
+$('reset-memory').onclick=()=>{
+ if(!isReal()||!window.confirm('Cancellare tutte le categorie ricordate e le app rapide salvate su questo PC?'))return;
+ run('Ripristino la memoria…',async()=>{await call('memory-reset',{confirm:true});favorites.clear();clearProposal();renderInventory();renderAll();await refreshMemory(false);status('Memoria locale azzerata. Nessuna modifica all’iPhone.');});
+};
 async function restoreSession(){
  await run('Ripristino la sessione locale…',async()=>{
    const saved=await call('session');
@@ -256,8 +280,9 @@ async function restoreSession(){
    icons=new Map(Object.entries(saved.icons||{}));attempted=new Set(icons.keys());
    reference=saved.reference||null;referenceRequested=!!reference;
    pinned=new Set(saved.pinned||[]);renderInventory();
-   if(saved.plan){$('mode').value=saved.plan.mode;$('strategy').value=saved.plan.strategy;$('preference').value=saved.preference||'';showPlan(saved.plan);}
+   if(saved.plan){$('mode').value=saved.plan.requested_mode||saved.plan.mode;$('strategy').value=saved.plan.strategy;$('preference').value=saved.preference||'';showPlan(saved.plan);}
    else renderAll();
+   await refreshMemory(!saved.plan);
    status('Ultima acquisizione ripristinata. Leggi nuovamente l’iPhone se la Home è cambiata.');
    if(isReal()&&(!layout.apps.every(a=>icons.has(a.id))||!reference))fetchAssets();
  });
