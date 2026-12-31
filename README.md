@@ -1,6 +1,6 @@
-# HomePilot — v0.6.0
+# HomePilot — v0.7.0
 
-Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. La versione attuale è esclusivamente in lettura: non cambia la Home, non apre app e non invia eventi touch.
+Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. Il motore USB legge la Home senza scriverla. Dalla v0.7 l'assistente opzionale iPhoneMirror invia solo gesti esplicitamente confermati dall'utente.
 
 ## Avvio su Windows
 
@@ -114,4 +114,16 @@ La ricostruzione usa intenzionalmente uno sfondo neutro: il servizio Apple può 
 - La scrittura è atomica, con validazione e limiti. Un file corrotto non viene sovrascritto implicitamente; la generazione continua senza memoria e mostra l'avviso. Le correzioni con bundle ID contrastanti nella stessa operazione non vengono memorizzate.
 - Se Ollama non restituisce una classificazione valida, la proposta viene generata con memoria e catalogo offline, indicando chiaramente il fallback. Le app non riconosciute restano singole.
 - Nessuna nuova dipendenza. Esegui `Aggiorna-HomePilot.cmd` dopo aver chiuso il servizio.
+
+
+
+## v0.7.0 — pagine tematiche, widget, modelli e assistente iPhoneMirror
+
+- Pagine tematiche predefinite: Quotidiano, Produttività, Casa e servizi, Tempo libero, Da verificare. Le app rapide precedono le altre nella pagina Quotidiano; gruppi piccoli rimangono singoli, gruppi più grandi formano cartelle di massimo 12 app. Non si comprime tutto in una pagina: massimo 16 nuove celle per pagina tematica. Le pagine ancorate non vengono riempite da altre categorie. La panoramica mostra tutte le pagine e permette di selezionarle.
+- Widget: riconosce le dimensioni iPhone small/medium/large quando SpringBoard fornisce `gridSize` e un indicatore widget. La pagina contenente un widget riconosciuto è mantenuta interamente. La forma disegnata è indicativa, non il contenuto vero; metadati ignoti restano protetti. Per vedere il contenuto reale, associa esplicitamente un fotogramma a una pagina originale: una pagina widget mantenuta usa lo stesso riferimento. Non si indovinano spazi liberi o pagine nascoste.
+- Modelli: Qwen3 4B resta il default locale. Se desideri confrontarlo con 8B, esegui manualmente `ollama pull qwen3:8b` e selezionalo. Nessun download automatico. Il modello non decide le coordinate; il motore applica regole e memoria. In modalità ChatGPT/Claude, genera e copia il prompt nell'abbonamento che già usi, poi incolla la risposta JSON. Vengono condivisi manualmente nomi app e preferenze (non seriale, bundle ID o screenshot); il payload è validato e le categorie note/memorizzate mantengono precedenza. Le app rapide AI importate non sono salvate automaticamente nella memoria.
+- Mirroring: usa la [Local Automation API di iPhoneMirror/Mirract](https://github.com/RayrenSX/iPhoneMirror/blob/main/docs/api/README.md), se presente nella versione installata. Avvia il mirroring nel programma, apri Developer tools cliccando cinque volte la versione nella pagina About, abilita Automation API e copia la chiave locale (porta predefinita 17890). Inseriscila nel campo HomePilot: rimane in memoria e non è una chiave cloud. Seleziona il dispositivo esplicitamente. La visione aggiorna fotogrammi PNG ogni circa 0,8 secondi oltre al tempo di acquisizione; non è streaming video nativo.
+- Applicazione assistita sperimentale: blocca un fotogramma, seleziona un gesto e i punti sull'immagine reale, conferma che il telefono è tuo, poi invia. Per spostare icone, entra prima nella modalità modifica Home e usa Sposta icona. Ogni azione usa un lease breve, geometria verificata, coordinate limitate alla cornice e nessun retry automatico. L'API conferma il dispatch, non l'effetto sul dispositivo. Verifica sul telefono rilegge via USB lo stesso iPhone acquisito e confronta le occorrenze per pagina, Dock e nome della cartella; non certifica ordine esatto, widget, identità di cartelle omonime, spazi o App Library.
+- Non è ancora l'applicazione automatica dell'intero piano. Non si invia `setIconState` sul formato legacy: vi sono rischi documentati di perdita di impaginazione o di elementi della Libreria app (vedi [limiti del formato](https://github.com/kats1123/homescreen-mcp) e [ricerca SpringBoard](https://github.com/dnicolson/iOS-Home-Screen-Layout-Editor)). Il controllo guidato non richiede una riscrittura del plist.
+- Compatibilità da verificare sul dispositivo reale; i test usano fixture e server API simulato. Nessuna nuova dipendenza Python o reinstallazione Ollama. La funzione mirroring richiede un'installazione iPhoneMirror compatibile e configurata dall'utente.
 

@@ -5,8 +5,10 @@ from pathlib import Path
 from .device import read_usb, read_visual_assets
 from .discovery import discover
 from .layout import parse_layout
-from .planner import build_plan, ollama_assign, ai_status, test_local_ai
+from .planner import build_plan, ollama_assign, ai_status, test_local_ai, external_prompt, validate_external, check_model
 from .preferences import Preferences, empty, valid_id
+from .mirror import MirrorSession
+from .verification import verify_plan
 from .sample import DEMO
 from .visual import move_preview
 from . import __version__
@@ -19,6 +21,7 @@ device_lock = threading.Lock()
 state = {}
 MAX_ICON_CACHE = 24 * 1024 * 1024
 preferences=Preferences()
+mirror=MirrorSession()
 
 def capture(raw, source, serial=None):
     layout = parse_layout(raw)
@@ -107,8 +110,13 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body,dict): raise ValueError("Richiesta non valida.")
             if self.path=="/api/demo": result=capture(DEMO,"DEMO · dati simulati")
             elif self.path=="/api/discover": result=asyncio.run(discover())
-            elif self.path=="/api/ai-status": result=ai_status()
-            elif self.path=="/api/ai-test": result=test_local_ai()
+            elif self.path=="/api/ai-status": result=ai_status(body.get("model","qwen3:4b"))
+            elif self.path=="/api/ai-test": result=test_local_ai(body.get("model","qwen3:4b"))
+            elif self.path=="/api/mirror-connect": result=mirror.connect(body.get("port"),body.get("key"))
+            elif self.path=="/api/mirror-select": result=mirror.select(body.get("id"))
+            elif self.path=="/api/mirror-frame": result=mirror.frame()
+            elif self.path=="/api/mirror-gesture": result=mirror.gesture(body)
+            elif self.path=="/api/mirror-disconnect": result=mirror.disconnect()
             elif self.path=="/api/memory":
                 with state_lock: result=memory_summary(state)
             elif self.path=="/api/memory-reset":
@@ -133,13 +141,31 @@ class Handler(BaseHTTPRequestHandler):
                 data=base64.b64decode(body["data"],validate=True)
                 raw=plistlib.loads(data) if not data.lstrip().startswith(b"[") else json.loads(data)
                 result=capture(raw,"File importato")
-            elif self.path in ("/api/plan","/api/revise","/api/move","/api/snapshot","/api/assets"):
+            elif self.path in ("/api/plan","/api/revise","/api/move","/api/snapshot","/api/assets","/api/external-prompt","/api/verify"):
                 with state_lock: current=dict(state)
                 if not current or body.get("fingerprint")!=current["layout"]["fingerprint"]:
                     raise ValueError("Layout cambiato. Acquisiscilo di nuovo.")
                 if (body.get("capture_id") is not None or current["serial"] is not None) and body.get("capture_id")!=current["capture_id"]:
                     raise ValueError("Acquisizione non più corrente. Aggiorna la pagina.")
-                if self.path=="/api/assets":
+                if self.path=="/api/external-prompt":
+                    pinned=body.get("pinned",[])
+                    build_plan(current["layout"],pinned)
+                    memory,_=memory_for(current)
+                    preference=body.get("preference","")
+                    if not isinstance(preference,str): raise ValueError("Preferenza non valida.")
+                    result={"prompt":external_prompt(current["layout"],pinned,memory["categories"],current["capture_id"],preference)}
+                elif self.path=="/api/verify":
+                    if not current["serial"] or not current["plan"]:
+                        raise ValueError("Acquisisci lo stesso iPhone USB e genera una proposta.")
+                    if body.get("revision")!=current["revision"]:
+                        raise ValueError("Proposta cambiata. Aggiorna la pagina.")
+                    with device_lock:
+                        raw=asyncio.run(read_usb(serial=current["serial"]))
+                    with state_lock:
+                        require_current(current)
+                        if state["revision"]!=current["revision"]: raise ValueError("Proposta cambiata.")
+                    result=verify_plan(current["plan"],parse_layout(raw))
+                elif self.path=="/api/assets":
                     if not current["source"].startswith("iPhone USB"):
                         raise ValueError("Le immagini reali richiedono un layout acquisito da iPhone.")
                     ids=body.get("ids",[])
@@ -188,9 +214,10 @@ class Handler(BaseHTTPRequestHandler):
                     manual={a["ref"] for a in plan["classification"] if a["source"]=="Manuale"} | set(changes)
                     memory,warning=memory_for(current)
                     result=build_plan(current["layout"],current["pinned"],assignments,plan["strategy"],manual,
-                                      favorites=plan.get("favorites",[]),learned=memory["categories"])
+                                      favorites=plan.get("favorites",[]),learned=memory["categories"],external=plan["mode"]=="external")
                     result["mode"]=plan["mode"]
                     result["requested_mode"]=plan.get("requested_mode",plan["mode"])
+                    result["model"]=plan.get("model","qwen3:4b")
                     if "ai_warning" in plan: result["ai_warning"]=plan["ai_warning"]
                     save=None
                     if body.get("remember") is True and current["source"].startswith("iPhone USB"):
@@ -206,27 +233,32 @@ class Handler(BaseHTTPRequestHandler):
                     # Validate preferences before invoking the model.
                     build_plan(current["layout"],pinned,favorites=favorites,strategy=body.get("strategy","balanced"))
                     mode=body.get("mode")
-                    if mode not in ("offline","ollama"): raise ValueError("Metodo sconosciuto.")
+                    if mode not in ("offline","ollama","external"): raise ValueError("Metodo sconosciuto.")
                     preference=body.get("preference","")
                     if not isinstance(preference,str): raise ValueError("Preferenza non valida.")
                     memory,warning=memory_for(current)
                     assignments=None
                     ai_warning=None
                     actual_mode=mode
+                    model=check_model(body.get("model","qwen3:4b"))
                     if mode=="ollama":
                         try:
-                            assignments=ollama_assign(current["layout"],pinned,preference,learned=memory["categories"])
+                            assignments=ollama_assign(current["layout"],pinned,preference,learned=memory["categories"],model=model)
                         except RuntimeError:
                             actual_mode="offline"
                             ai_warning="Ollama non ha completato la classificazione. Proposta generata con memoria e catalogo locale; le app sconosciute restano singole."
+                    elif mode=="external":
+                        assignments,suggested=validate_external(current["layout"],pinned,memory["categories"],current["capture_id"],body.get("external"))
+                        favorites=list(dict.fromkeys([*favorites,*suggested]))
                     result=build_plan(current["layout"],pinned,assignments,strategy=body.get("strategy","balanced"),
-                                      favorites=favorites,learned=memory["categories"])
+                                      favorites=favorites,learned=memory["categories"],external=mode=="external")
                     result["mode"]=actual_mode
                     result["requested_mode"]=mode
+                    result["model"]=model
                     if ai_warning: result["ai_warning"]=ai_warning
                     if warning: result["memory_warning"]=warning
                     save=None
-                    if body.get("remember_favorites") is True and current["source"].startswith("iPhone USB"):
+                    if body.get("remember_favorites") is True and mode!="external" and current["source"].startswith("iPhone USB"):
                         apps=[a for a in current["layout"]["apps"] if not a["dock"] and valid_id(a["id"])]
                         visible={a["id"] for a in apps}
                         quick=list(dict.fromkeys(a["id"] for a in apps if a["ref"] in favorites))

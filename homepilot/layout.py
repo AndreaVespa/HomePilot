@@ -5,6 +5,16 @@ import re
 import plistlib
 from .visual import make_visual
 
+WIDGET_SIZES={"small":(2,2),"medium":(4,2),"large":(4,4)}
+def widget_metadata(item):
+    if not isinstance(item,dict): return None
+    if not (item.get("widgetIdentifier") or item.get("elementType") in ("widget","widgetStack") or item.get("listType") in ("widget","widgetStack")):
+        return None
+    size=item.get("gridSize")
+    if not isinstance(size,str) or size not in WIDGET_SIZES: return None
+    columns,rows=WIDGET_SIZES[size]
+    return {"size":size,"columns":columns,"rows":rows}
+
 UUID=re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",re.I)
 
 def parse_layout(raw):
@@ -31,13 +41,18 @@ def parse_layout(raw):
                 (bundle is None or display is None or bundle == display or (isinstance(display,str) and UUID.fullmatch(display) and bool(item.get("displayName")))) and
                 kind in ("application","app",None) and
                 not any(k in item for k in ("iconLists","widget","widgetIdentifier","userSelectedElementIdentifier","webClipIdentifier","webClipURL","iconSize"))
-                and item.get("iconType", "application") in ("application","app",None)):
+                and item.get("iconType", "application") in ("application","app",None)
+                and item.get("elementType") not in ("widget","widgetStack","webClip")):
                 apps.append({"ref": ref,"id": identifier,"name": name if not UUID.fullmatch(name) else identifier,"location":location,"dock":is_dock})
             else:
                 # UUIDs alone do not describe an actionable app. Preserve the entry without a cryptic label.
                 special_name="Elemento protetto" if UUID.fullmatch(name) else name
-                if item.get("widgetIdentifier") or kind in ("widget","widgetStack"): special_name=str(item.get("displayName") or "Widget")
-                protected.append({"name":special_name,"location":location,"ref":ref})
+                if item.get("widgetIdentifier") or kind in ("widget","widgetStack") or item.get("elementType") in ("widget","widgetStack"):
+                    special_name=str(item.get("displayName") or "Widget")
+                entry={"name":special_name,"location":location,"ref":ref}
+                widget=widget_metadata(item)
+                if widget and not is_dock and not inside_folder: entry["widget"]=widget
+                protected.append(entry)
     for i, page in enumerate(raw):
         walk(page, "Dock" if i == 0 else f"Pagina {i}", i == 0, [i])
     # Repeated bundle IDs cannot safely be treated as unique installed apps; keep every occurrence identifiable.

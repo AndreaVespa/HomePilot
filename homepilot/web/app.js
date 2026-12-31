@@ -23,7 +23,13 @@ function controls(){
  $('screenshot-input').disabled=busy||!layout;
  $('toggle-screenshot').disabled=busy||!screenshots.has(originalPage);
  $('toggle-screenshot').textContent=showScreenshot?'Mostra ricostruzione':'Mostra screenshot';
- $('preference').disabled=busy||$('mode').value!=='ollama';
+ $('preference').disabled=busy||$('mode').value==='offline';
+ $('external-panel').hidden=$('mode').value!=='external';
+ $('local-model-field').hidden=$('mode').value!=='ollama';$('local-model').disabled=busy;
+ $('external-prompt').disabled=busy||!layout;
+ $('external-result').disabled=busy;
+ $('open-assistant').disabled=busy||!proposal;$('overview').disabled=busy||!proposal;
+ $('verify').disabled=busy||!proposal||!isReal();
  document.querySelectorAll('#current input[type=checkbox]').forEach(x=>x.disabled=busy||x.dataset.dock==='true');
  document.querySelectorAll('[data-pinnable]').forEach(x=>x.disabled=busy);
  $('prev-original').disabled=!layout||originalPage===0;
@@ -36,7 +42,8 @@ function removeScreenshots(){for(const url of screenshots.values())URL.revokeObj
 function colorClass(node){let hash=0;for(const c of (node.id||node.name||''))hash=(hash*31+c.codePointAt(0))>>>0;return 'palette-'+(hash%8);}
 function iconNode(node,mini=false){
  const icon=el('span',undefined,(mini?'mini':'icon')+' '+colorClass(node));
- if(node.kind==='folder'&&!mini){
+ if(node.widget&&!mini){icon.className='widget-card';icon.append(el('strong',node.name),el('small',node.widget.columns+' × '+node.widget.rows+' · forma indicativa'));}
+ else if(node.kind==='folder'&&!mini){
    icon.className='icon folder-icon';
    for(const app of (node.pages[0]||[]).slice(0,9))if(app)icon.append(iconNode(app,true));
  }else if(node.kind==='protected'){
@@ -48,7 +55,7 @@ function iconNode(node,mini=false){
 }
 function togglePin(ref){
  if(busy)return;
- pinned.has(ref)?pinned.delete(ref):pinned.add(ref);
+ pinned.has(ref)?pinned.delete(ref):pinned.add(ref);$('external-text').value='';$('external-result').value='';
  clearProposal();renderInventory();renderAll();if($('folder-dialog').open)renderFolder();controls();
 }
 function toggleFavorite(ref){
@@ -61,6 +68,7 @@ function tile(node,isOriginal,detail=false){
  const clickable=node.kind==='folder'||(isOriginal&&node.kind==='app'&&!layout.apps.find(a=>a.ref===node.ref)?.dock);
  const n=el(clickable?'button':'div',undefined,'phone-app'+(clickable?' clickable':''));
  n.append(iconNode(node),el('span',node.name,'app-name'));
+ if(node.widget)n.classList.add('widget-tile','widget-c'+node.widget.columns,'widget-r'+node.widget.rows);
  n.title=node.kind==='protected'?node.name+' (elemento protetto)':node.name;
  if(node.kind==='folder'){n.setAttribute('aria-label','Apri cartella '+node.name);n.onclick=()=>openFolderDialog(node,isOriginal);}
  else if(clickable){n.dataset.pinnable='true';n.setAttribute('aria-label',(pinned.has(node.ref)?'Sblocca ':'Mantieni ')+node.name);n.setAttribute('aria-pressed',String(pinned.has(node.ref)));n.onclick=()=>togglePin(node.ref);if(pinned.has(node.ref))n.classList.add('pinned');}
@@ -84,7 +92,7 @@ function attachMove(tileNode,node,pageIndex,slot){
    tileNode.ondrop=e=>{if(!dragging)return;e.preventDefault();dragging=false;tileNode.classList.remove('drag-target');const from=Number(e.dataTransfer.getData('text/plain'));if(!Number.isInteger(from)||from===slot)return;
      run('Sposto l’elemento nella proposta…',async()=>{
        const data=await call('move',{fingerprint:layout.fingerprint,revision:proposal.revision,page:pageIndex,from,to:slot});
-       proposal=data;renderAll();status('Posizione modificata solo nell’anteprima.');
+       proposal=data;$('verify-result').hidden=true;renderAll();status('Posizione modificata solo nell’anteprima.');
      });
    };
  }
@@ -92,15 +100,16 @@ function attachMove(tileNode,node,pageIndex,slot){
 function screen(target,visual,index,isOriginal){
  target.replaceChildren();
  if(!visual){target.append(el('div',isOriginal?'Collega il tuo iPhone o prova la demo.':'La disposizione proposta comparirà qui.','phone-empty'));return;}
- if(isOriginal&&showScreenshot&&screenshots.has(index)){const img=el('img',undefined,'actual-screenshot');img.src=screenshots.get(index);img.alt='Screenshot reale importato della pagina '+(index+1);target.append(img);return;}
+ if((isOriginal&&showScreenshot&&screenshots.has(index))||(!isOriginal&&visual.widget_pages?.includes(index)&&screenshots.has(index))){const img=el('img',undefined,'actual-screenshot');img.src=screenshots.get(index);img.alt='Riferimento reale associato alla pagina '+(index+1);target.append(img);return;}
  const meta=el('div',undefined,'screen-meta');meta.append(el('span','Home'),el('span',isOriginal?'Ricostruzione':'Simulazione'),el('span','●'));target.append(meta);
  const grid=el('div',undefined,'screen-grid');
  const rowCount=Math.max(6,Math.ceil(visual.capacity/4));
  // Class-based layout, no inline styles so the local CSP remains strict.
  if(rowCount>6)grid.classList.add('many-rows');
  const page=visual.pages[index]||[];
- const capacity=Math.max(24,page.length);
- for(let i=0;i<capacity;i++){const node=page[i],cell=tile(node,isOriginal);if(!isOriginal)attachMove(cell,node,index,i);grid.append(cell);}
+ const hasWidget=page.some(n=>n?.widget);if(hasWidget)grid.classList.add('widget-grid');
+ const capacity=hasWidget?page.length:Math.max(24,page.length);
+ for(let i=0;i<capacity;i++){if(hasWidget&&!page[i])continue;const node=page[i],cell=tile(node,isOriginal);if(!isOriginal&&!hasWidget)attachMove(cell,node,index,i);grid.append(cell);}
  target.append(grid);
  const dots=el('div',undefined,'page-dots');for(let i=0;i<Math.max(1,visual.pages.length);i++){const dot=el('button',undefined,'page-dot'+(i===index?' selected':''));dot.type='button';dot.setAttribute('aria-label','Vai alla pagina '+(i+1));dot.setAttribute('aria-current',i===index?'page':'false');dot.onclick=()=>{if(isOriginal){originalPage=i;showScreenshot=false;}else proposedPage=i;renderAll();};dots.append(dot);}target.append(dots);
  const dock=el('div',undefined,'dock');for(const node of visual.dock)dock.append(tile(node,false));target.append(dock,el('div',undefined,'home-line'));
@@ -109,6 +118,9 @@ function renderAll(){
  screen($('original-phone'),layout?.visual,originalPage,true);screen($('proposed-phone'),proposal?.visual,proposedPage,false);
  $('page-original').textContent=layout?'Pagina '+(originalPage+1)+' / '+Math.max(1,layout.visual.pages.length):'—';
  $('page-proposed').textContent=proposal?'Pagina '+(proposedPage+1)+' / '+Math.max(1,proposal.visual.pages.length):'—';
+ const themeNav=$('theme-nav');themeNav.replaceChildren();themeNav.hidden=!proposal?.visual.page_titles;
+ if(proposal?.visual.page_titles)proposal.visual.page_titles.forEach((name,i)=>{const b=el('button',name,'theme-tab'+(i===proposedPage?' active':''));b.setAttribute('aria-pressed',String(i===proposedPage));b.onclick=()=>{proposedPage=i;renderAll();};themeNav.append(b);});
+ renderGuide();
  $('visual-source').textContent=showScreenshot?'Screenshot importato · puoi tornare alla ricostruzione.':layout?(isReal()?icons.size+' icone reali caricate'+' · ricostruzione su sfondo neutro':'Ricostruzione da '+layout.source)+(layout.protected.length?' · elementi speciali indicativi':''):'Ricostruzione delle icone e cartelle dalla Home acquisita.';
  $('pin-count').textContent='· '+pinned.size+' bloccate · '+favorites.size+' rapide';
  controls();
@@ -122,7 +134,7 @@ function renderFolder(){
 function openFolderDialog(node,isOriginal){openFolder=node;folderOriginal=isOriginal;folderPage=0;renderFolder();if(!$('folder-dialog').open)$('folder-dialog').showModal();}
 $('close-folder').onclick=()=>$('folder-dialog').close();
 $('prev-folder').onclick=()=>{folderPage--;renderFolder();};$('next-folder').onclick=()=>{folderPage++;renderFolder();};
-function clearProposal(){changes.clear();$('plan-warning').hidden=true;$('plan-warning').textContent='';for(const id of ['protected-review','classification-review']){$(id).hidden=true;$(id).open=false;}proposal=null;proposedPage=0;$('plan-count').textContent='Genera una nuova organizzazione';screen($('proposed-phone'),null,0,false);}
+function clearProposal(){changes.clear();$('verify-result').hidden=true;$('theme-nav').hidden=true;$('plan-warning').hidden=true;$('plan-warning').textContent='';for(const id of ['protected-review','classification-review']){$(id).hidden=true;$(id).open=false;}proposal=null;proposedPage=0;$('plan-count').textContent='Genera una nuova organizzazione';screen($('proposed-phone'),null,0,false);}
 function renderInventory(){
  const curr=$('current');curr.replaceChildren();curr.className='';if(!layout){curr.textContent='Nessun layout acquisito.';return;}
  const by=new Map();for(const a of layout.apps){if(!by.has(a.location))by.set(a.location,[]);by.get(a.location).push(a);}
@@ -133,7 +145,7 @@ function renderInventory(){
  const star=el('input');star.type='checkbox';star.dataset.dock=String(a.dock);star.checked=favorites.has(a.ref);star.disabled=a.dock||busy;star.setAttribute('aria-label','Accesso rapido '+a.name);star.onchange=()=>toggleFavorite(a.ref);const starLabel=el('label',undefined,'favorite-toggle');starLabel.title='Accesso rapido: '+a.name;starLabel.append(star,el('span','★'));row.append(pinLabel,starLabel);list.append(row);}section.append(list);curr.append(section);}
 }
 function load(data){
- assetGeneration++;assetInterrupted=false;layout=data;pinned=new Set();favorites=new Set();originalPage=0;$('inventory-search').value='';$('classification-search').value='';clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
+ assetGeneration++;assetInterrupted=false;layout=data;pinned=new Set();favorites=new Set();originalPage=0;$('external-text').value='';$('external-result').value='';$('inventory-search').value='';$('classification-search').value='';clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
  $('memory-status').textContent=isReal()?'Leggo le preferenze locali…':'La demo e i file importati non modificano la memoria locale.';
  $('count').textContent=data.apps.length+' app · '+data.pages+' pagine · '+(isReal()?'iPhone USB':data.source);
  renderInventory();renderAll();status(data.source+' — '+data.protected.length+' elementi protetti. La Libreria app non è inclusa.');
@@ -169,7 +181,7 @@ $('apply-changes').onclick=()=>run('Aggiorno la proposta senza usare Ollama…',
  changes.clear();showPlan(data);$('classification-review').open=true;status('Correzioni applicate all’anteprima. Nessuna modifica all’iPhone.');await refreshMemory(false);
 });
 
-function showPlan(data){changes.clear();proposal=data;favorites=new Set(data.favorites||[]);renderReview(data);renderInventory();proposedPage=0;const warnings=[data.ai_warning,data.memory_warning].filter(Boolean);$('plan-warning').hidden=!warnings.length;$('plan-warning').textContent=warnings.join(' ');$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+(data.quick_count||0)+' rapide · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':'Offline');renderAll();status('Proposta pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
+function showPlan(data){changes.clear();$('verify-result').hidden=true;proposal=data;favorites=new Set(data.favorites||[]);renderReview(data);renderInventory();proposedPage=0;const warnings=[data.ai_warning,data.memory_warning].filter(Boolean);$('plan-warning').hidden=!warnings.length;$('plan-warning').textContent=warnings.join(' ');$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+(data.quick_count||0)+' rapide · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':data.mode==='external'?'AI esterna':'Offline');renderAll();status('Proposta pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
 function visit(node,ids){if(!node)return;if(node.kind==='app')ids.add(node.id);else if(node.kind==='folder')for(const page of node.pages)for(const child of page)visit(child,ids);}
 function priorityIDs(){const ids=new Set();for(const node of layout.visual.dock)visit(node,ids);for(const node of layout.visual.pages[originalPage]||[])visit(node,ids);return [...ids];}
 function visibleIDs(){
@@ -200,7 +212,7 @@ async function fetchAssets(retry=false){
      for(const [id,png] of Object.entries(result.icons||{}))icons.set(id,png);
      if(result.reference)reference=result.reference;
      if(!dragging)renderAll();
-     if($('folder-dialog').open)renderFolder();
+     if($('folder-dialog').open)renderFolder();if($('overview-dialog').open)renderOverview();
    }
    if(generation===assetGeneration&&isReal()){
      const total=new Set(layout.apps.map(a=>a.id)).size;
@@ -244,20 +256,33 @@ $('prev-original').onclick=()=>{originalPage--;showScreenshot=false;renderAll();
 $('next-original').onclick=()=>{originalPage++;showScreenshot=false;renderAll();};
 $('prev-proposed').onclick=()=>{proposedPage--;renderAll();};
 $('next-proposed').onclick=()=>{proposedPage++;renderAll();};
-$('plan').onclick=()=>run($('mode').value==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':'Genero la proposta...',async()=>{clearProposal();showPlan(await call('plan',{fingerprint:layout.fingerprint,pinned:[...pinned],favorites:[...favorites],remember_favorites:$('remember-favorites').checked&&isReal(),mode:$('mode').value,strategy:$('strategy').value,preference:$('preference').value}));await refreshMemory(false);});
+$('external-prompt').onclick=()=>run('Preparo il prompt da copiare…',async()=>{
+ const data=await call('external-prompt',{fingerprint:layout.fingerprint,pinned:[...pinned],preference:$('preference').value});
+ $('external-text').value=data.prompt;$('external-text').focus();$('external-text').select();status('Prompt pronto: copialo in ChatGPT o Claude, poi incolla il JSON.');
+});
+$('plan').onclick=()=>run($('mode').value==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':'Genero la proposta...',async()=>{
+ const mode=$('mode').value;
+ let external=null;
+ if(mode==='external'){
+   try{external=JSON.parse($('external-result').value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));}
+   catch(e){throw Error('Incolla una risposta JSON valida.');}
+ }
+ const data=await call('plan',{fingerprint:layout.fingerprint,pinned:[...pinned],favorites:[...favorites],remember_favorites:$('remember-favorites').checked&&isReal(),mode,model:$('local-model').value,strategy:$('strategy').value,preference:$('preference').value,external});
+ showPlan(data);await refreshMemory(false);
+});
 $('strategy').onchange=()=>{clearProposal();renderAll();};
-$('mode').onchange=()=>{clearProposal();renderAll();};$('preference').oninput=()=>{clearProposal();renderAll();};
+$('mode').onchange=()=>{clearProposal();renderAll();refreshAI();};$('local-model').onchange=()=>{clearProposal();renderAll();refreshAI();};$('preference').oninput=()=>{clearProposal();renderAll();};
 $('snapshot').onclick=()=>run('Esporto il layout originale...',async()=>{const data=await call('snapshot',{fingerprint:layout.fingerprint});download('homepilot-original.plist',Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0)),'application/octet-stream');status('Snapshot originale esportato. Non è ancora un backup ripristinabile sul dispositivo.');});
 $('export').onclick=()=>{if(proposal)download('homepilot-proposal.json',JSON.stringify(proposal,null,2),'application/json');};
 async function refreshAI(){
  const target=$('ai-state');try{
-   const a=await call('ai-status');
+   const a=await call('ai-status',{model:$('local-model').value});
    if(!a.online)target.textContent='Ollama offline · avvia Ollama.';
-   else if(!a.installed)target.textContent='Ollama online · modello qwen3:4b non trovato.';
-   else target.textContent='✓ Ollama online · Qwen 3 4B installato'+(a.loaded?' · in memoria':a.loaded===false?' · pronto a partire':'');
+   else if(!a.installed)target.textContent='Ollama online · modello '+a.model+' non trovato. Se lo desideri: ollama pull '+a.model;
+   else target.textContent='✓ Ollama online · '+a.model+' installato'+(a.loaded?' · in memoria':a.loaded===false?' · pronto a partire':'');
  }catch(e){target.textContent='Stato AI non disponibile.';}
 }
-$('ai-test').onclick=()=>run('Test di inferenza locale in corso…',async()=>{const r=await call('ai-test');status('✓ Inferenza locale riuscita: '+r.reply);await refreshAI();});
+$('ai-test').onclick=()=>run('Test di inferenza locale in corso…',async()=>{const r=await call('ai-test',{model:$('local-model').value});status('✓ Inferenza locale riuscita: '+r.reply);await refreshAI();});
 async function refreshMemory(applyFavorites=false){
  const id=layout?.capture_id;
  if(!isReal())return;
@@ -280,7 +305,7 @@ async function restoreSession(){
    icons=new Map(Object.entries(saved.icons||{}));attempted=new Set(icons.keys());
    reference=saved.reference||null;referenceRequested=!!reference;
    pinned=new Set(saved.pinned||[]);renderInventory();
-   if(saved.plan){$('mode').value=saved.plan.requested_mode||saved.plan.mode;$('strategy').value=saved.plan.strategy;$('preference').value=saved.preference||'';showPlan(saved.plan);}
+   if(saved.plan){$('mode').value=saved.plan.requested_mode||saved.plan.mode;$('local-model').value=saved.plan.model||'qwen3:4b';$('strategy').value=saved.plan.strategy;$('preference').value=saved.preference||'';showPlan(saved.plan);}
    else renderAll();
    await refreshMemory(!saved.plan);
    status('Ultima acquisizione ripristinata. Leggi nuovamente l’iPhone se la Home è cambiata.');
@@ -289,3 +314,125 @@ async function restoreSession(){
 }
 controls();restoreSession();refreshDiscovery();refreshAI();
 setInterval(()=>{if(!document.hidden&&!busy)refreshDiscovery();},6000);
+
+function renderOverview(){
+ const grid=$('overview-grid');grid.replaceChildren();if(!proposal)return;
+ for(const [index,page] of proposal.visual.pages.entries()){
+   const card=el('button',undefined,'overview-card');card.type='button';
+   const title=proposal.visual.page_titles?.[index]||'Pagina '+(index+1);
+   card.append(el('strong',title),el('small','Pagina '+(index+1)+' · '+page.filter(Boolean).length+' elementi','muted'));
+   const thumb=el('span',undefined,'overview-phone');
+   if(proposal.visual.widget_pages?.includes(index)&&screenshots.has(index)){const img=el('img');img.src=screenshots.get(index);img.alt='Riferimento reale';thumb.append(img);}
+   else{
+     const cells=el('span',undefined,'overview-cells');
+     for(const node of page.slice(0,24)){const cell=el('span',undefined,'overview-cell');if(node)cell.append(iconNode(node),el('small',node.name));cells.append(cell);}
+     thumb.append(cells);
+   }
+   card.append(thumb);card.onclick=()=>{proposedPage=index;$('overview-dialog').close();renderAll();};grid.append(card);
+ }
+}
+$('overview').onclick=()=>{renderOverview();$('overview-dialog').showModal();};
+$('close-overview').onclick=()=>$('overview-dialog').close();
+function renderGuide(){
+ const list=$('guide-list');list.replaceChildren();
+ if(!proposal){$('guide-title').textContent='Destinazione proposta';list.textContent='Genera una proposta per avere un riferimento.';return;}
+ const title=proposal.visual.page_titles?.[proposedPage]||'Pagina '+(proposedPage+1);
+ $('guide-title').textContent=title+' — destinazione';
+ for(const node of (proposal.visual.pages[proposedPage]||[]).filter(Boolean)){
+   const row=el('div',undefined,'guide-row');
+   if(node.kind==='folder'){const apps=node.pages.flat().filter(x=>x?.kind==='app');row.append(el('strong',node.name),el('span',apps.map(x=>x.name).join(' · '),'muted'));}
+   else row.append(el('strong',node.name),el('span',node.widget?'Widget mantenuto':node.kind==='protected'?'Elemento protetto':'App singola','muted'));
+   list.append(row);
+ }
+}
+$('open-assistant').onclick=()=>{$('mirror-panel').scrollIntoView({behavior:'smooth'});};
+$('verify').onclick=()=>run('Rileggo la Home dello stesso iPhone…',async()=>{
+ const r=await call('verify',{fingerprint:layout.fingerprint,revision:proposal.revision});
+ const box=$('verify-result');box.replaceChildren();box.hidden=false;
+ box.append(el('strong',r.matched+' / '+r.expected+' app nella pagina/cartella prevista'),el('p',r.scope,'muted'));
+ for(const item of r.missing.slice(0,30))box.append(el('div',item.name+' → '+(item.page?'Pagina '+item.page:'Dock')+(item.folder?' / '+item.folder:''),'guide-row'));
+ if(r.missing.length>30)box.append(el('p','Altre '+(r.missing.length-30)+' differenze','muted'));
+ if(r.unexpected.length)box.append(el('p',r.unexpected.length+' posizionamenti non previsti rispetto alla proposta.','muted'));
+ status(r.match?'Corrispondenza logica verificata. Widget e posizione esatta non verificati.':'Verifica completata: restano differenze.');
+});
+let mirrorConnected=false,mirrorSelected=false,mirrorPlaying=false,mirrorBusy=false,mirrorEpoch=0,mirrorFrame=null,mirrorPoints=[];
+function mirrorStatus(message){$('mirror-status').textContent=message;}
+function mirrorControls(){
+ $('mirror-connect').disabled=mirrorBusy;$('mirror-disconnect').disabled=!mirrorConnected||mirrorBusy;
+ $('mirror-device').disabled=!mirrorConnected||mirrorBusy;
+ $('mirror-live').disabled=!mirrorSelected||mirrorBusy;$('mirror-live').textContent=mirrorPlaying?'Ferma immagini live':'Avvia immagini live';
+ $('mirror-freeze').disabled=!mirrorSelected||mirrorBusy;
+ $('mirror-screenshot').disabled=!layout||!mirrorFrame||mirrorPlaying||mirrorBusy;
+ const ready=!!mirrorFrame&&!mirrorPlaying&&!mirrorBusy&&mirrorFrame.control;
+ $('mirror-confirm').disabled=!ready;$('mirror-gesture').disabled=!ready;
+ $('mirror-send').disabled=!ready||!$('mirror-confirm').checked||mirrorPoints.length!==(['swipe','drag'].includes($('mirror-gesture').value)?2:1);
+ $('mirror-points').textContent=mirrorPoints.length?mirrorPoints.map((p,i)=>(i+1)+': '+p.x+', '+p.y).join(' → '):'Blocca un fotogramma e seleziona il punto sullo schermo.';
+}
+function resetMirrorFrame(){mirrorFrame=null;mirrorPoints=[];$('mirror-confirm').checked=false;$('mirror-image').hidden=true;$('mirror-image').removeAttribute('src');$('mirror-empty').hidden=false;}
+async function getMirrorFrame(){
+ const epoch=mirrorEpoch;mirrorBusy=true;mirrorControls();
+ try{
+   const data=await call('mirror-frame');
+   if(epoch!==mirrorEpoch)return;
+   const img=$('mirror-image');img.src='data:image/png;base64,'+data.png;
+   await img.decode();if(epoch!==mirrorEpoch)return;
+   img.hidden=false;$('mirror-empty').hidden=true;mirrorFrame=data;mirrorPoints=[];
+   mirrorStatus(mirrorPlaying?'Fotogrammi aggiornati · modalità visione':'Fotogramma bloccato. Seleziona un gesto, poi confermalo.');
+ }catch(e){if(epoch===mirrorEpoch){mirrorPlaying=false;resetMirrorFrame();mirrorStatus(e.message);}}
+ finally{mirrorBusy=false;mirrorControls();if(epoch===mirrorEpoch&&mirrorPlaying)setTimeout(()=>{if(mirrorPlaying&&epoch===mirrorEpoch&&!mirrorBusy)getMirrorFrame();},800);}
+}
+$('mirror-connect').onclick=async()=>{
+ if(mirrorBusy)return;mirrorEpoch++;mirrorPlaying=false;mirrorBusy=true;mirrorConnected=false;mirrorSelected=false;resetMirrorFrame();mirrorControls();
+ try{
+   const data=await call('mirror-connect',{port:Number($('mirror-port').value),key:$('mirror-key').value});$('mirror-key').value='';
+   const select=$('mirror-device');select.replaceChildren();const blank=el('option','Seleziona');blank.value='';select.append(blank);
+   for(const device of data.devices){const option=el('option',device.name+(device.connection?' · '+device.connection:'')+' · '+device.id.slice(-6));option.value=device.id;select.append(option);}
+   mirrorConnected=true;mirrorStatus(data.devices.length?'Seleziona lo stesso iPhone che vuoi organizzare.':'Nessun dispositivo disponibile in iPhoneMirror.');
+ }catch(e){mirrorStatus(e.message);}
+ finally{mirrorBusy=false;mirrorControls();}
+};
+$('mirror-device').onchange=async()=>{
+ mirrorEpoch++;mirrorPlaying=false;mirrorSelected=false;resetMirrorFrame();mirrorBusy=true;mirrorControls();
+ try{if($('mirror-device').value){await call('mirror-select',{id:$('mirror-device').value});mirrorSelected=true;mirrorStatus('Dispositivo selezionato. Avvia le immagini live.');}}
+ catch(e){mirrorStatus(e.message);}
+ finally{mirrorBusy=false;mirrorControls();}
+};
+$('mirror-live').onclick=()=>{
+ if(mirrorPlaying){mirrorPlaying=false;mirrorEpoch++;mirrorFrame=null;mirrorPoints=[];$('mirror-confirm').checked=false;mirrorStatus('Visione sospesa. Blocca un nuovo fotogramma per controllare.');mirrorControls();}
+ else{mirrorPlaying=true;mirrorPoints=[];$('mirror-confirm').checked=false;getMirrorFrame();}
+};
+$('mirror-freeze').onclick=()=>{mirrorEpoch++;mirrorPlaying=false;mirrorPoints=[];$('mirror-confirm').checked=false;getMirrorFrame();};
+$('mirror-image').onclick=e=>{
+ if(!mirrorFrame||mirrorPlaying||mirrorBusy||!mirrorFrame.control)return;
+ const rect=e.currentTarget.getBoundingClientRect();
+ const x=Math.floor((e.clientX-rect.left)/rect.width*mirrorFrame.width),y=Math.floor((e.clientY-rect.top)/rect.height*mirrorFrame.height);
+ if(x<0||y<0||x>=mirrorFrame.width||y>=mirrorFrame.height)return;
+ const max=['swipe','drag'].includes($('mirror-gesture').value)?2:1;
+ if(mirrorPoints.length>=max)mirrorPoints=[];mirrorPoints.push({x,y});mirrorControls();
+};
+$('mirror-confirm').onchange=mirrorControls;
+$('mirror-gesture').onchange=()=>{mirrorPoints=[];mirrorControls();};
+$('mirror-send').onclick=async()=>{
+ if($('mirror-send').disabled)return;
+ const [a,b]=mirrorPoints,kind=$('mirror-gesture').value;
+ const data={frame:mirrorFrame.token,kind,confirm:true,x:a.x,y:a.y,...(b?{x2:b.x,y2:b.y}:{})};
+ mirrorBusy=true;mirrorControls();mirrorFrame=null;mirrorPoints=[];$('mirror-confirm').checked=false;
+ try{const response=await call('mirror-gesture',data);mirrorBusy=false;await getMirrorFrame();mirrorStatus(response.message+' Verifica prima di inviarne un altro.');}
+ catch(e){mirrorStatus(e.message+' Nessun tentativo automatico. Acquisisci un nuovo fotogramma.');}
+ finally{mirrorBusy=false;mirrorControls();}
+};
+$('mirror-screenshot').onclick=()=>{
+ if(!layout||!mirrorFrame||mirrorPlaying||mirrorBusy)return;
+ if(!window.confirm('Il fotogramma mostra davvero la pagina originale '+(originalPage+1)+' del tuo iPhone?'))return;
+ const bytes=Uint8Array.from(atob(mirrorFrame.png),c=>c.charCodeAt(0));
+ if(screenshots.has(originalPage))URL.revokeObjectURL(screenshots.get(originalPage));
+ screenshots.set(originalPage,URL.createObjectURL(new Blob([bytes],{type:'image/png'})));showScreenshot=true;renderAll();
+ mirrorStatus('Riferimento associato alla pagina originale '+(originalPage+1)+'.');
+};
+$('mirror-disconnect').onclick=async()=>{
+ mirrorEpoch++;mirrorPlaying=false;mirrorBusy=true;mirrorControls();
+ try{await call('mirror-disconnect');mirrorStatus('Disconnesso. Chiave eliminata dalla sessione HomePilot.');}
+ catch(e){mirrorStatus(e.message);}
+ finally{mirrorConnected=false;mirrorSelected=false;resetMirrorFrame();mirrorBusy=false;mirrorControls();}
+};
+mirrorControls();
