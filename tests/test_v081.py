@@ -89,7 +89,7 @@ class ConsecutiveProposals(unittest.TestCase):
                 page.locator("#external-result").fill(json.dumps(payload(self.capture["capture_id"],True)))
                 expect(page.locator("#external-state")).to_contain_text("Proposal 2 applied")
                 expect(page.locator("#theme-nav")).to_contain_text("Second")
-                expect(page.locator("#proposed-phone").get_by_role("button",name="Apri Finance folder")).to_be_visible()
+                expect(page.locator("#proposed-phone").get_by_role("button",name="Open folder Finance")).to_be_visible()
                 expect(page.locator("#proposed-phone").locator(".phone-app").filter(has_text="Wallet")).to_have_count(0)
                 page.locator("#external-result").fill(json.dumps(payload("wrong",True)))
                 expect(page.locator("#external-state")).to_contain_text("Not applied")
