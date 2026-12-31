@@ -31,7 +31,7 @@ jobs:
       - name: Create source package
         shell: pwsh
         run: |
-          git archive --format=zip --output=HomePilot-Windows-preview.zip HEAD homepilot docs requirements.txt README.md LICENSE SECURITY.md Install-HomePilot.cmd Install-HomePilot.ps1 Start-HomePilot.cmd Prepare-Environment.cmd Install-Ollama.cmd Diagnostica-HomePilot.cmd
+          git archive --format=zip --output=HomePilot-Windows-preview.zip HEAD homepilot docs requirements.txt README.md LICENSE SECURITY.md Install-HomePilot.cmd Install-HomePilot.ps1 Start-HomePilot.cmd Prepare-Environment.cmd Install-Ollama.cmd Diagnostica-HomePilot.cmd Setup-Windows.cmd
           Get-FileHash HomePilot-Windows-preview.zip -Algorithm SHA256 | Format-List | Out-File HomePilot-Windows-preview.sha256.txt
       - uses: actions/upload-artifact@v4
         with:

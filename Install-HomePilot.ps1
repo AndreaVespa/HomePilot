@@ -12,7 +12,7 @@ if (-not (Test-Path $target)) {
     $stage = $target + '.' + [Guid]::NewGuid().ToString('N')
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
     try {
-        foreach ($name in @('homepilot','docs','requirements.txt','Start-HomePilot.cmd','Prepare-Environment.cmd','README.md','LICENSE','SECURITY.md','Install-Ollama.cmd')) {
+        foreach ($name in @('homepilot','docs','requirements.txt','Start-HomePilot.cmd','Prepare-Environment.cmd','README.md','LICENSE','SECURITY.md','Install-Ollama.cmd','Setup-Windows.cmd','Diagnostica-HomePilot.cmd')) {
             Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stage -Recurse
         }
         Get-ChildItem -LiteralPath $stage -Directory -Recurse -Filter '__pycache__' | Remove-Item -Recurse -Force
