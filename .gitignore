@@ -16,3 +16,4 @@ preferences.json
 backups/
 screenshots/
 *.zip
+build/

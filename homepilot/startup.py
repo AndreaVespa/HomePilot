@@ -9,7 +9,7 @@ APP_ID="HomePilot"
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
-        raise URLError("Redirect non consentito.")
+        raise URLError("Redirect refused.")
 
 def service_url(port=DEFAULT_PORT):
     return f"http://127.0.0.1:{port}/"
@@ -30,6 +30,6 @@ def probe(port=DEFAULT_PORT,timeout=2):
 def startup_message(port,existing):
     if existing:
         if existing["version"]==__version__:
-            return "HomePilot è già in esecuzione. Riapro la finestra esistente."
-        return f"HomePilot {existing['version']} è ancora in esecuzione. Chiudi il suo terminale con Ctrl+C e riavvia Start-HomePilot.cmd."
-    return f"Porta {port} occupata o non disponibile. Chiudi il vecchio servizio HomePilot o verifica la porta. Nessun processo è stato terminato."
+            return "HomePilot is already running. Opening its window."
+        return f"HomePilot {existing['version']} is still running. Close its window, wait two minutes, then open this version again."
+    return f"HomePilot can't start because port {port} is used by another program. Close any other HomePilot window and try again."

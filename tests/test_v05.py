@@ -46,7 +46,7 @@ class ConnectionTest(unittest.IsolatedAsyncioTestCase):
         service=types.SimpleNamespace(SpringBoardServicesService=MagicMock())
         usb=types.SimpleNamespace(list_devices=AsyncMock(return_value=[types.SimpleNamespace(serial="other",connection_type="USB")]))
         with patch.dict(sys.modules,{"pymobiledevice3.lockdown":provider,"pymobiledevice3.services.springboard":service,"pymobiledevice3.usbmux":usb}):
-            with self.assertRaisesRegex(RuntimeError,"non è più collegato"):
+            with self.assertRaisesRegex(RuntimeError,"no longer connected"):
                 await read_visual_assets(parse_layout(DEMO)["fingerprint"],[],serial="original")
         create.assert_not_awaited()
 
@@ -55,7 +55,7 @@ class ConnectionTest(unittest.IsolatedAsyncioTestCase):
         service=types.SimpleNamespace(SpringBoardServicesService=MagicMock())
         usb=types.SimpleNamespace(list_devices=AsyncMock(return_value=[types.SimpleNamespace(serial="test",connection_type="USB")]))
         with patch.dict(sys.modules,{"pymobiledevice3.lockdown":provider,"pymobiledevice3.services.springboard":service,"pymobiledevice3.usbmux":usb}):
-            with self.assertRaisesRegex(RuntimeError,"Autorizza questo computer"):
+            with self.assertRaisesRegex(RuntimeError,"Trust This Computer"):
                 await read_usb()
 
 class SessionTest(unittest.TestCase):
@@ -79,9 +79,9 @@ class SessionTest(unittest.TestCase):
             ref=plan["classification"][0]["ref"]
             revised=self.request("revise",{**key,"revision":plan["revision"],"changes":{ref:"Fitness"}})
         row=next(a for a in revised["classification"] if a["ref"]==ref)
-        self.assertEqual((row["category"],row["source"]),("Fitness","Manuale"))
+        self.assertEqual((row["category"],row["source"]),("Fitness","Manual"))
         with self.assertRaises(urllib.error.HTTPError):
-            self.request("revise",{**key,"revision":plan["revision"],"changes":{ref:"Giochi"}})
+            self.request("revise",{**key,"revision":plan["revision"],"changes":{ref:"Games"}})
         moved=self.request("move",{**key,"revision":revised["revision"],"page":0,"from":0,"to":23})
         saved=self.request("session")
         self.assertEqual(saved["plan"],moved)

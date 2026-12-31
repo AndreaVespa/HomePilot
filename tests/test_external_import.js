@@ -18,7 +18,7 @@ const context=vm.createContext({
  setTimeout:cb=>(timer=cb,1),clearTimeout:()=>{timer=null;},
  call:async(path,body)=>{
   requests.push(body);const id=body.external.pages[0].title;
-  if(id==='invalid')throw Error('Acquisizione scaduta');
+  if(id==='invalid')throw Error('Capture expired');
   const data={revision:++revision,mode:'external',strategy:'thematic',designed:true,favorites:[...body.favorites,...body.external.favorites],
     manual_favorites:body.favorites,folders:[],direct:[],visual:{page_titles:[id],pages:[[]]}};
   applied.push(data);return data;
@@ -35,7 +35,7 @@ async function submit(value){$('external-result').value=value;$('external-result
  assert.equal(context.proposal.revision,2);
  assert.equal(context.proposal.visual.page_titles[0],'2');
  assert.deepEqual([...requests[1].favorites],['chatgpt']); // wallet was AI-only
- assert.equal($('external-state').textContent,'✓ Proposta 2 applicata all’anteprima.');
+ assert.equal($('external-state').textContent,'✓ Proposal 2 applied to the preview.');
  $('external-result').value='incomplete';$('external-result').oninput();assert.equal(timer,null);
  assert.equal(context.proposal.revision,2);
  console.log('External JSON replacement JS passed');

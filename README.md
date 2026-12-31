@@ -1,51 +1,93 @@
+<div align="center">
+<img src="homepilot/web/icon.png" width="88" alt="">
+
 # HomePilot
 
-HomePilot is a local-first Windows utility for organizing the Home Screen of your own, authorized iPhone. Read your current layout over USB, design a new arrangement, preview folders and pages, and apply the proposal with an automatic layout backup and readback verification.
+**Tidy up your iPhone Home Screen from your Windows PC.**
 
-**Status: 1.0 release candidate.** USB layout writing is experimental and uses a private iOS service. It has worked on the author's device, but compatibility across iOS versions and devices is not established. Do not use on a device you do not own or manage with authorization.
+HomePilot reads your apps over USB, suggests a clearer layout and applies it only when you say so.
 
-## Installation (Windows 11)
+### [⬇ Download HomePilot for Windows](https://github.com/AndreaVespa/HomePilot/releases/latest/download/HomePilot.exe)
 
-1. Install [Apple Devices](https://support.apple.com/en-us/118290) and [Python 3.12](https://www.python.org/downloads/). The Python Launcher (`py`) must be available.
-2. Extract the release source ZIP, then run `Install-HomePilot.cmd` to install a per-user desktop shortcut. No administrator privileges or Git account required. Alternatively, run `Start-HomePilot.cmd` directly from a checkout.
-3. Connect and unlock your iPhone with a data-capable USB cable. Confirm **Trust This Computer** on the phone and check that Apple Devices recognizes it.
-4. Open HomePilot and select **Leggi iPhone USB**. The interface currently uses Italian labels; **Guida connessione** contains troubleshooting.
+Free and open source. No account, no jailbreak, nothing to install on the iPhone.
 
-The desktop window uses Microsoft Edge app mode (with a regular browser fallback). No Electron runtime, Apple credentials, cloud key, or external mirroring program is required. The installer and the existing developer checkout share the persistent USB Python environment under `%LOCALAPPDATA%\HomePilot\venv`; an already-installed matching dependency is reused. Keep the service terminal open while using the app.
+<img src="docs/images/organize.jpg" width="860" alt="HomePilot showing the proposed Home Screen, with apps grouped by theme">
+</div>
 
-## Organize your Home Screen
+## Get started
 
-- **Prova demo**: try the interface without a device; writing is disabled.
-- **Leggi iPhone USB**: read the actual icon layout and load available icons.
-- **Genera proposta**: use offline categories, optional local Ollama or import a structured response from ChatGPT/Claude. The external mode creates a prompt for you to manually copy; it does not use a subscription API or send information by itself.
-- Select favorite or fixed apps in **Preferenze e inventario**. Inspect folders, browse all proposed pages, correct categories and drag supported icons.
-- Save the original or export the proposal. Importing another valid JSON for the same capture replaces the previous preview.
-- **Applica all’iPhone**: when ready, click once and leave the device connected. HomePilot backs up the layout, checks that the original capture has not changed, writes once and verifies the result. If the result is uncertain, it does not blindly retry.
-- **Ripristina backup**: explicitly restore the most recent appropriate layout backup. This is not a full device backup.
+**You need** a PC with Windows 11 (Windows 10 may work but is untested), your iPhone and a USB cable that carries data.
 
-## AI options
+1. Install **[Apple Devices](https://apps.microsoft.com/detail/9np83lwlpz9k)** from the Microsoft Store. It is free and lets Windows talk to the iPhone.
+2. **[Download HomePilot.exe](https://github.com/AndreaVespa/HomePilot/releases/latest/download/HomePilot.exe)** and open it. There is no installer.
+3. Plug in the iPhone, unlock it and tap **Trust**.
+4. In HomePilot, press **Read iPhone**.
 
-Offline categorization has no AI dependency. Install Ollama only if desired using `Install-Ollama.cmd`; the supported local models are qwen3:4b and qwen3:8b. In external mode, the prompt contains app names and your preferences, not bundle identifiers or device serials. Review it before sharing with any provider. A ChatGPT or Claude subscription is not an API entitlement; manual copy/paste works without entering credentials into HomePilot.
+> **Windows says "Windows protected your PC"?** The app is not signed with a paid certificate, so Windows does not recognize it yet. If you downloaded it from this page, choose **More info → Run anyway**. You can also [check the file](#check-the-download) or [run it from source](#run-from-source).
 
-## Compatibility and limitations
+No iPhone at hand? Press **Try the demo**.
 
-- Windows 11 is the target. Other platforms and current iOS versions require separate hardware validation.
-- USB pairing and a successful SpringBoard service read are the prerequisites for this workflow. Developer Mode is **not established as a requirement** for layout operations; see [setup guide](docs/SETUP.md).
-- HomePilot does not uninstall apps or modify app data. The App Library, hidden pages, empty positions, some widgets and other special entries cannot be fully read or reconstructed. Some special entries may move to additional pages. A layout backup does not guarantee restoration of widget settings or invisible positions.
-- Native live mirroring and touch injection are not available in this release candidate. The original Apple preview, imported page screenshots and manual destination guide remain available.
-- Source package is not a signed standalone EXE. The Windows installer and actual USB path still require physical Windows/iPhone validation.
+## How it works
 
-## Development
+| | |
+|---|---|
+| **1. Connect** | HomePilot reads your pages, folders and icons. Reading changes nothing. |
+| **2. Organize** | Choose **By theme**, **Balanced** or **Compact**. Click an app to change its category, keep it within reach or leave it where it is. Drag to fine-tune. |
+| **3. Apply** | HomePilot saves a backup, writes the new layout once, then reads it back to check every app is in place. **Restore backup** goes back. |
 
-```sh
-python -m unittest discover -s tests -v
-node --check homepilot/web/app.js
-node tests/test_external_import.js
-python -m homepilot --no-browser
+<img src="docs/images/apply.jpg" width="860" alt="The Apply step, with a summary of the changes">
+
+## Before you apply
+
+**Applying a layout is experimental.** It relies on an iOS service that Apple does not document, and it has had very little testing on real iPhones so far.
+
+- No app or app data is ever deleted. Only the arrangement changes.
+- Widgets and special items may move to an extra page.
+- iOS does not share empty gaps, hidden pages or widget settings, so a backup can't bring those back.
+- Keep the iPhone unlocked and plugged in until it finishes.
+
+## Privacy
+
+Everything stays on your PC. HomePilot has no account, no tracking and no server. Backups and preferences are saved in `%LOCALAPPDATA%\HomePilot`.
+
+AI is optional: you can sort apps with [Ollama](https://ollama.com) on your own PC (`Install-Ollama.cmd` sets it up), or copy a prompt into ChatGPT or Claude yourself. That prompt contains your app names, and you see it before sending it.
+
+## Problems?
+
+| What you see | What to do |
+|---|---|
+| **No iPhone found** | Unlock the iPhone, try another cable or USB port, and check that Apple Devices sees it. |
+| **It is not trusted yet** | Unplug and replug, unlock, tap **Trust** and enter the passcode on the iPhone. |
+| **Can't reach the Apple USB service** | Open Apple Devices once, or restart the PC. |
+| **The Home Screen changed** | Something moved since it was read. Press **Read iPhone** again. |
+
+Still stuck? [Open an issue](https://github.com/AndreaVespa/HomePilot/issues). Please don't attach backups or screenshots with personal information.
+
+## Check the download
+
+Every release includes `SHA256SUMS.txt`. In PowerShell, this should print the same code:
+
+```powershell
+Get-FileHash .\HomePilot.exe
 ```
 
-Open http://127.0.0.1:18764/ for the local UI. USB dependencies are optional for the mocked tests and required for physical operation. See [technical notes](docs/TECHNICAL.md), [privacy and security](SECURITY.md), [credits](docs/THIRD_PARTY.md) and [release checklist](docs/RELEASE.md).
+## Run from source
+
+Install [Python 3.12](https://www.python.org/downloads/) with the Python Launcher, download this repository and open `Start-HomePilot.cmd`. The first start installs the USB library.
+
+<details>
+<summary>For developers</summary>
+
+```sh
+python -m unittest discover -s tests          # tests, no iPhone needed
+python -m homepilot --no-browser              # http://127.0.0.1:18764/
+python -m pip install -r requirements.txt pyinstaller==6.22.3
+python packaging/build.py                     # dist/HomePilot.exe
+```
+
+Pushing a tag such as `v1.0.1` builds the app and prepares a draft release. See the [technical notes](docs/TECHNICAL.md), [security](SECURITY.md) and [credits](docs/THIRD_PARTY.md).
+</details>
 
 ## License
 
-GNU GPL v3 (see [LICENSE](LICENSE)). HomePilot uses the independently maintained GPL-licensed pymobiledevice3 Python library. No third-party mirroring executable is bundled. HomePilot is not affiliated with Apple, OpenAI, Anthropic, or any of the referenced projects.
+[GNU GPL v3](LICENSE). Made possible by [pymobiledevice3](https://github.com/doronz88/pymobiledevice3). HomePilot is not affiliated with Apple.

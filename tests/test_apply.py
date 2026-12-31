@@ -12,7 +12,7 @@ from homepilot.planner import build_plan,exported_design,validate_external
 from homepilot.sample import icon
 from homepilot import __main__ as server
 
-RAW=[[icon("Telefono","com.apple.mobilephone")],
+RAW=[[icon("Phone","com.apple.mobilephone")],
      [icon("Wallet","demo.wallet"),icon("Satispay","demo.satispay"),icon("ChatGPT","demo.chat")],
      [icon("Maps","demo.maps"),icon("ChatGPT","demo.chat")]]
 INSTALLED={i:{"ApplicationType":"System" if i.startswith("com.apple") else "User"} for i in
@@ -21,9 +21,9 @@ INSTALLED["com.apple.hidden"]={"ApplicationType":"System","SBAppTags":["hidden"]
 INSTALLED["demo.plugin"]={"ApplicationType":"Plugin"}
 def plan(raw=RAW):
     layout=parse_layout(raw)
-    assign={a["ref"]:{"demo.wallet":"Finanza","demo.satispay":"Finanza","demo.chat":"AI","demo.maps":"Trasporti"}[a["id"]] for a in layout["apps"] if not a["dock"]}
+    assign={a["ref"]:{"demo.wallet":"Finance","demo.satispay":"Finance","demo.chat":"AI","demo.maps":"Transport"}[a["id"]] for a in layout["apps"] if not a["dock"]}
     return build_plan(layout,[],assign,strategy="thematic",designed_pages=[
-        {"title":"Quotidiano","items":[{"folder":"Finanze","apps":["1.1","1.0"]},"1.2","2.1","2.0"]}])
+        {"title":"Everyday","items":[{"folder":"Finance","apps":["1.1","1.0"]},"1.2","2.1","2.0"]}])
 class Fake:
     def __init__(self,raw=RAW,installed=INSTALLED,accept=True):
         self.raw=copy.deepcopy(raw);self.installed=installed;self.accept=accept;self.calls=[];self.reads=0
@@ -111,7 +111,7 @@ class Endpoint(unittest.TestCase):
         with patch("homepilot.__main__.execute_apply",new_callable=AsyncMock,return_value={"match":True,"status":"verified"}) as apply:
             capture=server.capture(RAW,"DEMO")
             with self.assertRaises(urllib.error.HTTPError):self.request("apply",{"confirm":True})
-            real=server.capture(RAW,"iPhone USB · lettura reale","fake-serial")
+            real=server.capture(RAW,"iPhone USB","fake-serial")
             key={"capture_id":real["capture_id"],"fingerprint":real["fingerprint"]}
             with patch("homepilot.__main__.memory_for",return_value=({"categories":{},"favorites":[]},None)):
                 p=self.request("plan",{**key,"mode":"offline","strategy":"thematic"})

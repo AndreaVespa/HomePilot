@@ -1,41 +1,151 @@
 <!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="homepilot-token" content="__TOKEN__"><meta name="homepilot-instance" content="__INSTANCE__"><title>HomePilot</title><link rel="stylesheet" href="/style.css"></head>
-<body><main id="workspace">
-<header><div class="brand"><div class="brand-mark" aria-hidden="true">H</div><div><h1>HomePilot <span>1.0.0-rc.1</span></h1><p>La tua Home, organizzata.</p></div></div><div class="header-actions"><button id="theme-toggle">Cambia tema</button><button id="connection-guide">Guida connessione</button></div></header>
-<div class="dashboard"><aside class="control-column"><section class="toolbar" aria-label="Acquisizione"><h2>Dispositivo</h2><div class="actions"><button id="usb" class="primary">Leggi iPhone USB</button><button id="discover">Rileva di nuovo</button><button id="demo">Prova demo</button><label class="file">Importa layout<input type="file" id="import" accept=".plist,.json"></label><button id="snapshot" disabled>Salva originale</button></div><div class="connection-line"><span id="usb-indicator" class="usb-indicator" aria-hidden="true"></span><p id="connection" class="muted" role="status" aria-live="polite">Verifico la connessione USB…</p></div><div id="backend-banner" class="backend-banner" hidden><span id="backend-message" role="status" aria-live="polite"></span><button id="backend-reload">Ricarica interfaccia</button></div><p id="status" role="status" aria-live="polite">Premi Leggi iPhone USB per acquisire la Home.</p></section>
-<section class="settings" aria-label="Generazione proposta"><h2>Organizzazione</h2>
- <div class="field"><label for="mode">Motore</label><select id="mode"><option value="offline">Categorie offline</option><option value="ollama">Ollama locale</option><option value="external">ChatGPT / Claude · importazione</option></select></div>
- <div class="field" id="local-model-field" hidden><label for="local-model">Modello locale</label><select id="local-model"><option value="qwen3:4b">Qwen 3 · 4B (già installato)</option><option value="qwen3:8b">Qwen 3 · 8B (opzionale)</option></select></div>
- <div class="field"><label for="strategy">Disposizione</label><select id="strategy"><option value="thematic">Pagine progettate / tematiche</option><option value="balanced">Bilanciata</option><option value="compact">Compatta</option></select></div>
- <div class="field grow"><label for="preference">Preferenze AI</label><input id="preference" maxlength="500" placeholder="Es. raggruppa le app di lavoro" disabled></div>
- <div class="actions"><button id="ai-test">Test AI</button><button id="plan" class="primary" disabled>Genera proposta</button><button id="export" disabled>Esporta</button><label class="file">Apri proposta salvata<input id="import-proposal" type="file" accept=".json" disabled></label></div>
-<p id="ai-state" class="ai-state muted" role="status" aria-live="polite">Verifico Ollama…</p><p id="plan-warning" class="plan-warning" role="status" hidden></p>
- <div id="external-panel" class="external-panel" hidden><h3>Usa il tuo abbonamento senza API cloud</h3><p class="muted">Genera un prompt con nomi e preferenze. ChatGPT o Claude potranno cercare le app sconosciute sul web. Incolla il JSON per aggiornare automaticamente l’anteprima. HomePilot non invia automaticamente dati all’esterno.</p><button id="external-prompt" disabled>Genera prompt</button><textarea id="external-text" rows="4" readonly aria-label="Prompt da copiare"></textarea><label for="external-result">Risposta JSON</label><textarea id="external-result" rows="4" placeholder="Incolla la risposta del modello"></textarea><div class="actions"><button id="external-apply" class="primary" disabled>Applica JSON</button><span id="external-state" class="muted" role="status" aria-live="polite"></span></div></div>
-</section></aside><div class="editor-column">
-<div class="comparison">
- <section class="pane"><div class="heading"><div><h2>Home attuale</h2><p id="count" class="muted">Nessun layout acquisito</p></div><button id="assets" disabled>Riprova icone</button></div>
- <div class="viewport"><div class="phone" id="original-phone"><div class="phone-empty">Collega il tuo iPhone o prova la demo.</div></div></div>
- <div class="navigation" aria-label="Pagine originali"><button id="prev-original" aria-label="Pagina originale precedente" disabled>‹</button><span id="page-original">—</span><button id="next-original" aria-label="Pagina originale successiva" disabled>›</button></div>
- <div class="reference"><label class="file" id="screenshot-label">Aggiungi screenshot reale<input type="file" id="screenshot-input" accept="image/png,image/jpeg,image/webp" disabled></label><button id="toggle-screenshot" disabled>Mostra screenshot</button></div>
- <button id="native-reference" disabled>Anteprima acquisita da iPhone</button><p id="asset-state" class="muted fine" role="status" aria-live="polite"></p><p id="visual-source" class="muted fine">Ricostruzione delle icone e cartelle dalla Home acquisita.</p>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="homepilot-token" content="__TOKEN__"><meta name="homepilot-instance" content="__INSTANCE__"><title>HomePilot</title><link rel="icon" type="image/png" href="/icon.png"><link rel="stylesheet" href="/style.css"></head>
+<body class="is-connect">
+<svg class="sprite" aria-hidden="true">
+ <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.500Z"/></symbol>
+ <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.500"/><path d="M12 1.500v3M12 19.500v3M1.500 12h3M19.500 12h3M4.600 4.600l2.100 2.100M17.300 17.300l2.100 2.100M19.400 4.600l-2.100 2.100M6.700 17.300l-2.100 2.100" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+ <symbol id="i-help" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.700.300-1 .900-1 1.700M12 16.800v.100"/></g></symbol>
+ <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+ <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></symbol>
+</svg>
+
+<header class="topbar">
+ <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><h1>HomePilot <span>1.0.0</span></h1></div>
+ <nav class="steps" aria-label="Steps"><button id="step-connect" type="button"><b>1</b>Connect</button><button id="step-organize" type="button" disabled><b>2</b>Organize</button><button id="step-apply" type="button" disabled><b>3</b>Apply</button></nav>
+ <div class="header-actions">
+  <span class="device-chip"><span id="usb-indicator" class="usb-indicator" aria-hidden="true"></span><span id="device-short">Looking for an iPhone…</span></span>
+  <button id="connection-guide" type="button" class="icon-button" aria-label="Connection help" title="Connection help"><svg><use href="#i-help"/></svg></button>
+  <button id="theme-toggle" type="button" class="icon-button" aria-label="Switch theme" title="Switch theme"><svg class="when-light"><use href="#i-moon"/></svg><svg class="when-dark"><use href="#i-sun"/></svg></button>
+ </div>
+</header>
+<div id="backend-banner" class="backend-banner" hidden><span id="backend-message" role="status" aria-live="polite"></span><button id="backend-reload" type="button">Reload</button></div>
+
+<div class="workspace">
+<main class="stage">
+ <section id="connect-view" class="connect-view">
+  <div class="connect-copy"><h2>Your Home Screen, finally in order</h2><p>HomePilot reads your iPhone’s pages, suggests a clearer layout and applies it only when you say so.</p></div>
+  <div class="connect-figure" aria-hidden="true"><div class="phone-body"></div><div class="phone-wall"><span class="island"></span><div class="trust-card"><strong>Trust this computer?</strong><p>It will be able to read your Home Screen layout.</p><div><span>Don’t Trust</span><span>Trust</span></div></div></div></div>
  </section>
- <section class="pane proposal-pane"><div class="heading"><div><h2>Proposta</h2><p id="plan-count" class="muted">Genera una nuova organizzazione</p></div><button id="overview" disabled>Tutte le pagine</button></div>
- <div class="viewport"><div class="phone" id="proposed-phone"><div class="phone-empty">La disposizione proposta comparirà qui.</div></div></div>
- <div id="theme-nav" class="theme-nav" hidden></div><div class="navigation" aria-label="Pagine proposte"><button id="prev-proposed" aria-label="Pagina proposta precedente" disabled>‹</button><span id="page-proposed">—</span><button id="next-proposed" aria-label="Pagina proposta successiva" disabled>›</button></div>
- <p class="muted fine">Trascina app singole e cartelle suggerite nella stessa pagina. Le pagine con widget riconosciuti restano ancorate.</p>
- <div class="apply-actions"><button id="auto-apply" class="primary" disabled>Applica all’iPhone</button><button id="restore-layout" disabled>Ripristina backup</button><button id="verify" disabled>Verifica sul telefono</button><button id="open-assistant" disabled>Controllo manuale</button></div>
- <p class="muted fine" id="apply-note">Applicazione USB sperimentale: salva prima un backup del layout, poi verifica l'ordine. Spazi e pagine nascoste non sono leggibili; elementi speciali non rappresentati possono finire su pagine aggiuntive. Mantieni l’iPhone sbloccato e collegato.</p><div id="apply-result" class="review" role="status" aria-live="polite" hidden></div><div id="verify-result" class="review" hidden></div>
- <details id="protected-review" class="review" hidden><summary id="protected-summary"></summary><p class="muted fine">Widget ed elementi non identificati restano nel layout originale: la loro posizione nella proposta non è simulata.</p><ul id="protected-list"></ul></details>
- <details id="classification-review" class="review" hidden><summary>Verifica la classificazione delle app</summary><p class="muted fine">Scegli una categoria diversa senza rilanciare Ollama. Le app in Altro restano singole. La riclassificazione ricompone le pagine e azzera gli spostamenti manuali.</p><label for="classification-search" class="muted">Cerca un’app</label><input id="classification-search" type="search" placeholder="Nome o categoria"><div id="classification-list"></div><label class="remember-option"><input id="remember-category" type="checkbox" checked disabled> Ricorda le mie correzioni sul PC</label><div class="review-actions"><span id="changes-count" class="muted"></span><button id="discard-changes" disabled>Annulla modifiche</button><button id="apply-changes" class="primary" disabled>Aggiorna anteprima</button></div></details>
- </section>
-</div>
-<details id="manual-panel" class="pane manual-panel"><summary>Riferimento per riordino manuale</summary><p class="muted">Consulta la destinazione proposta. Per applicare automaticamente usa il pulsante USB; il controllo live non è disponibile in questa versione.</p><h3 id="guide-title">Destinazione proposta</h3><div id="guide-list" class="guide-list muted">Genera una proposta per avere un riferimento.</div></details>
-<details class="inventory" id="inventory"><summary>Preferenze e inventario <span id="pin-count"></span></summary><p class="muted">Seleziona ★ per tenere un’app fuori dalle cartelle e nelle prime posizioni libere. Seleziona il blocco per mantenerla nella posizione originale. Il Dock e le cartelle con elementi protetti restano fissi.</p><div class="memory-panel"><div><strong>Memoria locale</strong><p id="memory-status" class="muted">Disponibile dopo la lettura di un iPhone reale.</p></div><button id="reset-memory" disabled>Ripristina memoria</button><label class="remember-option"><input id="remember-favorites" type="checkbox" checked disabled> Ricorda le app rapide alla generazione</label></div><label for="inventory-search" class="muted">Cerca un’app</label><input id="inventory-search" type="search" placeholder="Nome app"><div id="current" class="empty">Nessun layout acquisito.</div></details>
-</div></div><footer>Griglia ricostruita a 4 colonne. Spazi liberi, widget, dimensioni e sfondi potrebbero differire dal dispositivo. Il riferimento fotografico importato rimane nel browser.</footer>
+
+ <div id="organize-view" hidden>
+  <div class="stage-head">
+   <div><h2 id="stage-title">Your Home Screen now</h2><p id="count" class="muted">No layout loaded</p><p id="plan-count" class="muted" hidden></p></div>
+   <div class="segmented" role="group" aria-label="Layout shown"><button id="view-now" type="button">Now</button><button id="view-new" type="button" disabled>Proposal</button></div>
+   <button id="more" type="button" class="icon-button" popovertarget="more-menu" aria-label="Files and images" title="Files and images"><svg><use href="#i-more"/></svg></button>
+   <div id="more-menu" popover>
+    <h3>File</h3>
+    <label class="file-button">Open saved proposal<input id="import-proposal" type="file" accept=".json" disabled></label>
+    <button id="export" type="button" disabled>Export proposal</button>
+    <button id="snapshot" type="button" disabled>Save original layout</button>
+    <h3>Images</h3>
+    <label class="file-button">Add a real screenshot<input type="file" id="screenshot-input" accept="image/png,image/jpeg,image/webp" disabled></label>
+    <button id="toggle-screenshot" type="button" disabled>Show screenshot</button>
+    <button id="native-reference" type="button" disabled>Preview captured by iPhone</button>
+   </div>
+  </div>
+  <div id="stage-fit">
+   <div id="original-phone" class="deck" aria-label="Current Home Screen"></div>
+   <div id="proposed-phone" class="deck" aria-label="Proposal" hidden></div>
+  </div>
+  <div class="page-bar"><div id="theme-nav" class="theme-nav" role="group" aria-label="Pages"></div><button id="overview" type="button" class="link" disabled>All pages</button></div>
+  <div class="asset-line"><p id="asset-state" class="muted" role="status" aria-live="polite"></p><button id="assets" type="button" class="link" disabled>Retry icons</button></div>
+
+  <div class="tools">
+   <details class="card" id="inventory"><summary>Preferences and app list <span id="pin-count" class="muted"></span></summary>
+    <p class="muted">★ keeps an app out of folders and in the first free positions. The checkbox keeps it where it is now. The Dock and folders with protected items never move.</p>
+    <div class="memory-panel"><div><strong>Saved on this PC</strong><p id="memory-status" class="muted">Available after reading a real iPhone.</p></div><button id="reset-memory" type="button" disabled>Clear saved data</button><label class="check"><input id="remember-favorites" type="checkbox" checked disabled> Remember my favorite apps</label></div>
+    <label for="inventory-search">Find an app</label><input id="inventory-search" type="search" placeholder="App name"><div id="current">No layout loaded.</div>
+   </details>
+   <details id="classification-review" class="card" hidden><summary>Review app categories</summary>
+    <p class="muted">Change a category without running the AI again. Apps in Other stay out of folders. Changing categories rebuilds the pages and resets anything you moved by hand.</p>
+    <label for="classification-search">Find an app</label><input id="classification-search" type="search" placeholder="Name or category"><div id="classification-list"></div>
+    <label class="check"><input id="remember-category" type="checkbox" checked disabled> Remember my corrections on this PC</label>
+    <div class="review-actions"><span id="changes-count" class="muted"></span><button id="discard-changes" type="button" disabled>Discard changes</button><button id="apply-changes" type="button" class="primary" disabled>Update preview</button></div>
+   </details>
+   <details id="protected-review" class="card" hidden><summary id="protected-summary"></summary><p class="muted">Widgets and unidentified items are kept, but their position in the proposal is not simulated.</p><ul id="protected-list"></ul></details>
+   <details id="manual-panel" class="card"><summary>Guide for arranging by hand</summary><p class="muted">See where everything goes on the page shown. To let HomePilot do it, use the Apply step.</p><h3 id="guide-title">Proposed position</h3><div id="guide-list" class="guide-list">Create a proposal to see the guide.</div></details>
+   <details class="card"><summary>About this preview</summary>
+    <p id="visual-source" class="muted">Icons and folders rebuilt from the layout that was read.</p>
+    <p class="muted">The 4-column grid is a reconstruction: gaps, widgets, sizes and wallpaper may differ from your iPhone. Screenshots you add stay in this window. Drag apps and suggested folders to rearrange them within a page; pages with widgets stay as they are.</p>
+   </details>
+  </div>
+ </div>
 </main>
-<dialog id="overview-dialog"><div class="heading"><div><h2>Panoramica della proposta</h2><p class="muted">Seleziona una pagina per esaminarla.</p></div><button id="close-overview">Chiudi</button></div><div id="overview-grid"></div></dialog>
-<dialog id="folder-dialog"><div class="heading"><div><h2 id="folder-title">Cartella</h2><p id="folder-subtitle" class="muted"></p></div><button id="close-folder" aria-label="Chiudi cartella">Chiudi</button></div><div id="folder-content"></div><div class="navigation"><button id="prev-folder" aria-label="Pagina cartella precedente">‹</button><span id="page-folder">—</span><button id="next-folder" aria-label="Pagina cartella successiva">›</button></div></dialog>
-<dialog id="reference-dialog"><div class="heading"><div><h2>Anteprima iPhone</h2><p class="muted">Immagine acquisita dal servizio Apple, non live.</p></div><button id="close-reference">Chiudi</button></div><img id="reference-image" alt="Anteprima acquisita dal servizio Apple"></dialog>
-<dialog id="setup-dialog"><div class="heading"><div><h2>Collega il tuo iPhone</h2><p class="muted">Configurazione iniziale su Windows</p></div><button id="close-setup">Chiudi</button></div>
-<ol class="setup-steps"><li><strong>Installa Apple Devices</strong><p>Apri l'app Apple Devices dal Microsoft Store e verifica che riconosca l'iPhone.</p></li><li><strong>Collega e autorizza</strong><p>Usa un cavo dati USB, sblocca l'iPhone e conferma Autorizza questo computer sul telefono. Inserisci il codice solo sul dispositivo.</p></li><li><strong>Acquisisci la Home</strong><p>Premi Rileva di nuovo e poi Leggi iPhone USB. Se funziona, non cambiare impostazioni di sicurezza.</p></li><li><strong>Developer Mode, solo se necessario</strong><p>Per funzionalità di sviluppo che lo richiedono: Impostazioni → Privacy e sicurezza → Modalità sviluppatore. Attiva, riavvia e conferma sul telefono. Se la voce manca, segui la procedura Apple con Xcode su Mac. HomePilot non forza l'attivazione, non installa app e non chiede il codice.</p></li></ol><p class="muted">La modalità sviluppatore non è un prerequisito verificato per il riordino USB. Guida ufficiale: developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device</p></dialog>
+
+<aside class="sidebar">
+<div id="panels" class="panels">
+ <section id="panel-connect" class="panel">
+  <h2>Connect your iPhone</h2>
+  <ol class="connect-steps"><li><strong>Open Apple Devices</strong><span>It’s free on the Microsoft Store.</span></li><li><strong>Plug in the cable and unlock</strong><span>Use a cable that carries data, not just power.</span></li><li><strong>Trust this computer</strong><span>Tap Trust on the iPhone and enter the passcode there.</span></li></ol>
+  <div class="connection-card"><p id="connection" class="muted" role="status" aria-live="polite">Checking the USB connection…</p><button id="discover" type="button" class="link">Check again</button></div>
+  <div class="alternatives"><h3>No iPhone at hand?</h3><div class="pair"><button id="demo" type="button">Try the demo</button><label class="file-button">Import a layout<input type="file" id="import" accept=".plist,.json"></label></div></div>
+ </section>
+
+ <section id="panel-organize" class="panel" hidden>
+  <div>
+   <h2>How to arrange it</h2>
+   <div class="strategies" role="group" aria-label="Arrangement">
+    <button type="button" data-strategy="thematic"><span class="thumb thumb-themes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="open"></i></span>By theme</button>
+    <button type="button" data-strategy="balanced"><span class="thumb" aria-hidden="true"><i class="open"></i><i class="open"></i><i class="open"></i><i></i><i></i><i></i></span>Balanced</button>
+    <button type="button" data-strategy="compact"><span class="thumb" aria-hidden="true"><i class="open"></i><i class="open"></i><i class="open"></i><i class="open"></i><i class="open"></i><i class="open"></i></span>Compact</button>
+   </div>
+   <select id="strategy" class="sr-only" tabindex="-1" aria-hidden="true"><option value="thematic">By theme</option><option value="balanced">Balanced</option><option value="compact">Compact</option></select>
+   <p id="strategy-hint" class="muted"></p>
+  </div>
+  <div class="field"><label for="mode">Who picks the categories</label><select id="mode"><option value="offline">HomePilot’s built-in list</option><option value="ollama">Ollama on this PC</option><option value="external">ChatGPT or Claude (copy and paste)</option></select></div>
+  <div id="ollama-tools" class="stack" hidden>
+   <div class="field" id="local-model-field" hidden><label for="local-model">Local model</label><select id="local-model"><option value="qwen3:4b">Qwen 3 · 4B</option><option value="qwen3:8b">Qwen 3 · 8B (optional)</option></select></div>
+   <p id="ai-state" class="muted" role="status" aria-live="polite">Checking Ollama…</p>
+   <div class="pair"><button id="ai-test" type="button">Test AI</button><button id="replan" type="button">Generate again</button></div>
+  </div>
+  <div id="preference-field" class="field"><label for="preference">Your requests</label><input id="preference" maxlength="500" placeholder="E.g. group my work apps" disabled></div>
+  <div id="external-panel" class="stack" hidden><p class="muted">Create a prompt with your app names, paste it into ChatGPT or Claude, then paste the JSON answer here. The preview updates by itself. HomePilot sends nothing online.</p><button id="external-prompt" type="button" disabled>Create prompt</button><textarea id="external-text" rows="4" readonly aria-label="Prompt to copy"></textarea><div class="field"><label for="external-result">JSON answer</label><textarea id="external-result" rows="4" placeholder="Paste the AI’s answer"></textarea></div><p id="external-state" class="muted" role="status" aria-live="polite"></p></div>
+  <p id="plan-warning" class="notice" role="status" hidden></p>
+  <button id="unsure" type="button" class="unsure" hidden></button>
+ </section>
+
+ <section id="panel-app" class="panel" hidden>
+  <div class="app-head"><span id="app-icon"></span><h2 id="app-name"></h2></div>
+  <dl class="places"><div><dt>Now</dt><dd id="app-from"></dd></div><div><dt>Proposal</dt><dd id="app-to"></dd></div></dl>
+  <label class="switch-row"><span>Always within reach<small>At the top of the first page</small></span><input id="app-fav" type="checkbox" class="switch"></label>
+  <label class="switch-row"><span>Don’t move it<small>Stays where it is now</small></span><input id="app-pin" type="checkbox" class="switch"></label>
+  <div id="app-category"><h3>Category</h3><div id="app-cats" class="chips" role="group" aria-label="Category"></div></div>
+  <p id="app-note" class="muted" hidden></p>
+ </section>
+
+ <section id="panel-apply" class="panel" hidden>
+  <div><h2 id="apply-title">Ready to apply</h2><p id="apply-note" class="muted">Keep the iPhone unlocked and connected. No app is deleted.</p></div>
+  <div id="apply-result" class="result" role="status" aria-live="polite" hidden></div>
+  <div id="verify-result" class="result" hidden></div>
+  <dl id="apply-stats" class="stats"></dl>
+  <p class="notice"><strong>Experimental feature.</strong> A layout backup is saved first and the result is checked afterwards. Gaps and hidden pages can’t be read; widgets and special items may end up on extra pages.</p>
+  <ol id="apply-tasks" class="tasks"><li><strong>Save a backup</strong><span>So you can go back to today’s layout</span></li><li><strong>Check the Home Screen</strong><span>Stops if it changed in the meantime</span></li><li><strong>Write the layout</strong><span>Only once</span></li><li><strong>Read back and compare</strong><span>Every app must be in its place</span></li></ol>
+  <div class="actions-list">
+   <button id="open-assistant" type="button" disabled><strong>Arrange by hand</strong><span>Follow the proposal yourself</span></button>
+   <button id="verify" type="button" disabled><strong>Check the iPhone</strong><span>Reads the layout and compares it</span></button>
+   <button id="restore-layout" type="button" disabled><strong>Restore backup</strong><span>Go back to the last saved layout</span></button>
+  </div>
+ </section>
+
+</div>
+<footer class="action-bar">
+ <p id="status" role="status" aria-live="polite">Reading doesn’t change anything on your iPhone.</p>
+ <div class="action-row">
+  <button id="back" type="button" hidden>Back</button>
+  <button id="usb" type="button" class="primary">Read iPhone</button>
+  <button id="plan" type="button" class="primary" disabled hidden>Create proposal</button>
+  <button id="next" type="button" class="primary" hidden>Continue</button>
+  <button id="app-done" type="button" class="primary" hidden>Done</button>
+  <button id="auto-apply" type="button" class="primary" disabled hidden>Apply to iPhone</button>
+  <button id="go-connect" type="button" class="primary" hidden>Connect iPhone</button>
+ </div>
+</footer>
+</aside>
+</div>
+
+<dialog id="overview-dialog"><div class="heading"><div><h2>Proposal overview</h2><p class="muted">Select a page to look at it.</p></div><button id="close-overview" type="button">Close</button></div><div id="overview-grid"></div></dialog>
+<dialog id="folder-dialog"><div class="folder-head"><h2 id="folder-title">Folder</h2><p id="folder-subtitle"></p><button id="close-folder" type="button" aria-label="Close folder" class="icon-button"><svg><use href="#i-close"/></svg></button></div><div id="folder-content"></div><div class="folder-nav"><button id="prev-folder" type="button" aria-label="Previous folder page">‹</button><span id="page-folder">—</span><button id="next-folder" type="button" aria-label="Next folder page">›</button></div></dialog>
+<dialog id="reference-dialog"><div class="heading"><div><h2>iPhone preview</h2><p class="muted">Image provided by the iPhone, not live.</p></div><button id="close-reference" type="button">Close</button></div><img id="reference-image" alt="Preview provided by the iPhone"></dialog>
+<dialog id="setup-dialog"><div class="heading"><div><h2>Connect your iPhone</h2><p class="muted">First-time setup on Windows</p></div><button id="close-setup" type="button">Close</button></div>
+<ol class="setup-steps"><li><strong>Install Apple Devices</strong><p>Get Apple Devices from the Microsoft Store, open it and check that it sees your iPhone.</p></li><li><strong>Connect and trust</strong><p>Use a USB data cable, unlock the iPhone and tap Trust on it. Only ever enter the passcode on the phone itself.</p></li><li><strong>Read the Home Screen</strong><p>Press Check again, then Read iPhone. If it works, leave your security settings alone.</p></li><li><strong>Developer Mode, only if needed</strong><p>Most people don't need this. It is under Settings → Privacy & Security → Developer Mode. HomePilot never turns it on, never installs apps on the phone and never asks for your passcode.</p></li></ol><p class="muted">Developer Mode is not known to be required for arranging the Home Screen. Apple’s guide: developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device</p></dialog>
 <script src="/app.js"></script></body></html>

@@ -1,0 +1,2 @@
+# Windows scripts need CRLF, also in the source zip
+*.cmd text eol=crlf

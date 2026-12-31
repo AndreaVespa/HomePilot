@@ -24,10 +24,10 @@ class VisualTest(unittest.TestCase):
         layout=parse_layout(DEMO)
         visual=layout["visual"]
         self.assertEqual(len(visual["pages"]),2)
-        self.assertEqual(visual["dock"][0]["name"],"Telefono")
+        self.assertEqual(visual["dock"][0]["name"],"Phone")
         refs=Counter(n["ref"] for n in nodes(visual) if n["kind"]=="app")
         self.assertEqual(refs,Counter(a["ref"] for a in layout["apps"]))
-        self.assertTrue(any(n["kind"]=="folder" and n["name"]=="Varie" for n in nodes(visual)))
+        self.assertTrue(any(n["kind"]=="folder" and n["name"]=="Misc" for n in nodes(visual)))
     def test_proposal_preserves_dock_and_defers_widget(self):
         layout=parse_layout(DEMO);plan=build_plan(layout,[]);v=plan["visual"]
         self.assertEqual(v["dock"],layout["visual"]["dock"])
@@ -39,7 +39,7 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(plan["visual"]["pages"][0][7],layout["visual"]["pages"][0][7])
         self.assertEqual(sum(n["kind"]=="app" for n in nodes(plan["visual"])),len(layout["apps"]))
     def test_anchor_protected_inside_folder(self):
-        raw=copy.deepcopy(DEMO);raw[1][7]["iconLists"][0].append({"listType":"widget","displayName":"Speciale"})
+        raw=copy.deepcopy(DEMO);raw[1][7]["iconLists"][0].append({"listType":"widget","displayName":"Special"})
         layout=parse_layout(raw);plan=build_plan(layout,[])
         self.assertEqual(plan["visual"]["pages"][0][7],layout["visual"]["pages"][0][7])
         self.assertEqual(sum(n["kind"]=="app" for n in nodes(plan["visual"])),len(layout["apps"]))

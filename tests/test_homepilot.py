@@ -64,7 +64,7 @@ class LayoutTest(unittest.TestCase):
         self.layout=parse_layout(self.raw)
         apps=[a for a in self.layout["apps"] if a["name"].startswith("Unknown")]
         model={"models":[{"name":"qwen3:4b","size":2500000000}]}
-        rows=[{"ref":a["ref"],"category":"Altro"} for a in apps]
+        rows=[{"ref":a["ref"],"category":"Other"} for a in apps]
         with patch("homepilot.planner._request",side_effect=[model,{"message":{"content":json.dumps({"assignments":rows})}}]):
             self.assertEqual(len(ollama_assign(self.layout,[])),len([a for a in self.layout["apps"] if not a["dock"]]))
         rows[-1]=rows[0]

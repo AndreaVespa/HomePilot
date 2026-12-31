@@ -18,10 +18,10 @@ async def windows_mux_probe():
         head = await asyncio.wait_for(reader.readexactly(16), 3)
         size, ver, msg, tag = struct.unpack("<IIII",head)
         if not (16 < size <= MAX_PAYLOAD+16 and ver == 1 and msg == 8 and tag == 1):
-            raise ValueError("Risposta USBMux non valida.")
+            raise ValueError("Invalid USBMux response.")
         response = plistlib.loads(await asyncio.wait_for(reader.readexactly(size-16),3))
         if not isinstance(response,dict) or not isinstance(response.get("DeviceList"),list):
-            raise ValueError("Risposta ListDevices assente.")
+            raise ValueError("Missing ListDevices response.")
         return [str(d.get("Properties",{}).get("ConnectionType","Unknown")) for d in response["DeviceList"] if isinstance(d,dict) and isinstance(d.get("Properties"),dict)]
     finally:
         if writer:
@@ -59,5 +59,5 @@ async def discover():
     except Exception as exc:
         # Keep detailed error classes and avoid dumping potentially personal device values.
         result["error_type"]=type(exc).__name__
-        result["hint"]="Verifica Apple Devices, Apple Mobile Device Service, cavo USB e porta USB."
+        result["hint"]="Check Apple Devices, Apple Mobile Device Service, the USB cable and the USB port."
     return result

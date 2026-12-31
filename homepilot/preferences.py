@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from .planner import CATEGORIES
+from .planner import CATEGORIES, LEGACY_CATEGORIES
 
 MAX_BYTES=512*1024
 MAX_ENTRIES=2000
@@ -21,13 +21,15 @@ def valid_id(value):
 
 def validate(data):
     if not isinstance(data,dict) or data.get("version")!=1:
-        raise ValueError("Formato preferenze non valido.")
+        raise ValueError("Invalid preferences file.")
     categories,favorites=data.get("categories"),data.get("favorites")
+    if isinstance(categories,dict):
+        categories={k:LEGACY_CATEGORIES.get(v,v) if isinstance(v,str) else v for k,v in categories.items()}
     if (not isinstance(categories,dict) or len(categories)>MAX_ENTRIES or
         any(not valid_id(k) or v not in CATEGORIES for k,v in categories.items()) or
         not isinstance(favorites,list) or len(favorites)>MAX_ENTRIES or
         any(not valid_id(k) for k in favorites)):
-        raise ValueError("Preferenze non valide.")
+        raise ValueError("Invalid preferences.")
     return {"version":1,"categories":dict(categories),"favorites":list(dict.fromkeys(favorites))}
 
 class Preferences:
@@ -42,17 +44,17 @@ class Preferences:
             except FileNotFoundError:
                 return empty()
             except OSError as exc:
-                raise RuntimeError("Impossibile leggere le preferenze locali.") from exc
+                raise RuntimeError("Can't read the saved preferences.") from exc
             try:
                 if len(raw)>MAX_BYTES: raise ValueError()
                 return validate(json.loads(raw))
             except (ValueError,TypeError) as exc:
-                raise RuntimeError("Preferenze locali non leggibili. Usa Ripristina memoria per cancellarle esplicitamente.") from exc
+                raise RuntimeError("The saved preferences are damaged. Use Clear saved data to start over.") from exc
 
     def _write(self,data):
         data=validate(data)
         raw=json.dumps(data,ensure_ascii=False,indent=2).encode("utf-8")
-        if len(raw)>MAX_BYTES: raise ValueError("Memoria preferenze troppo grande.")
+        if len(raw)>MAX_BYTES: raise ValueError("Saved preferences are too large.")
         temp=None
         try:
             self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -60,7 +62,7 @@ class Preferences:
                 temp=Path(f.name);f.write(raw);f.flush();os.fsync(f.fileno())
             os.replace(temp,self.path)
         except OSError as exc:
-            raise RuntimeError("Impossibile salvare le preferenze locali.") from exc
+            raise RuntimeError("Can't save the preferences.") from exc
         finally:
             if temp is not None:
                 try: temp.unlink(missing_ok=True)

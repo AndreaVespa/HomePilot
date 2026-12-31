@@ -9,30 +9,30 @@ from test_visual import nodes
 
 class V04Test(unittest.TestCase):
     def test_reported_semantic_regressions(self):
-        names={"Amazon Prime":"Media","Prime Video":"Media","Amazon Alexa":"Casa",
+        names={"Amazon Prime":"Media","Prime Video":"Media","Amazon Alexa":"Home",
                "Amazon":"Shopping","Gemini":"AI","ChatGPT":"AI","REPVARA":"Fitness",
-               "Duo Mobile":"Sicurezza","Satispay":"Finanza","Google Maps":"Trasporti",
-               "SmartThings":"Casa","TIM Modem":"Casa","Play Console":"Lavoro",
-               "TestFlight":"Lavoro","AliExpress":"Shopping","Steam":"Giochi","Salute":"Salute"}
+               "Duo Mobile":"Security","Satispay":"Finance","Google Maps":"Transport",
+               "SmartThings":"Home","TIM Modem":"Home","Play Console":"Work",
+               "TestFlight":"Work","AliExpress":"Shopping","Steam":"Games","Salute":"Health"}
         for name,expected in names.items():
             with self.subTest(name=name):
                 self.assertEqual(offline_category({"name":name,"id":"example.app"}),expected)
         self.assertEqual(offline_category({"name":"Unfamiliar","id":"com.amazon.aiv.aivapp"}),"Media")
-        self.assertEqual(offline_category({"name":"Unknown","id":"com.example.gamecompany"}),"Altro")
+        self.assertEqual(offline_category({"name":"Unknown","id":"com.example.gamecompany"}),"Other")
 
     def test_model_only_classifies_unknown_and_known_are_stable(self):
         layout=parse_layout([[],[icon("Amazon Alexa","example.alexa"), icon("Amazon Prime","example.prime"),icon("Unfamiliar","example.unknown")]])
         unknown=layout["apps"][2]["ref"]
         model={"models":[{"name":"qwen3:4b","size":2500000000}]}
-        reply={"message":{"content":json.dumps({"assignments":[{"ref":unknown,"category":"Altro"}]})}}
+        reply={"message":{"content":json.dumps({"assignments":[{"ref":unknown,"category":"Other"}]})}}
         with patch("homepilot.planner._request",side_effect=[model,reply]) as request:
-            assignment=ollama_assign(layout,[],"metti tutto in AI")
-        self.assertEqual(list(assignment.values()),["Casa","Media","Altro"])
+            assignment=ollama_assign(layout,[],"put everything in AI")
+        self.assertEqual(list(assignment.values()),["Home","Media","Other"])
         payload=request.call_args.args[1]
         self.assertEqual([a["name"] for a in json.loads(payload["messages"][1]["content"])["apps"]],["Unfamiliar"])
         plan=build_plan(layout,[],assignment,strategy="compact")
         self.assertEqual([x["name"] for x in plan["direct"]],["Unfamiliar"])
-        self.assertEqual([x["source"] for x in plan["classification"]],["Catalogo","Catalogo","Da verificare"])
+        self.assertEqual([x["source"] for x in plan["classification"]],["Built-in list","Built-in list","To review"])
 
     def test_seven_pages_of_unknown_placeholders_do_not_fill_preview(self):
         import uuid

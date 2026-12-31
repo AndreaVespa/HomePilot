@@ -1,9 +1,7 @@
-# Third-party dependencies and provenance
+# Credits
 
-- [pymobiledevice3](https://github.com/doronz88/pymobiledevice3), pinned to 11.84.0 in requirements.txt, is the USB library. Its project declares GPL-3.0-or-later. HomePilot retains its existing GPLv3 license. Distribution here is source-only; the library is installed separately using pip, not vendored.
-- Apple Devices (USB driver/service) and Microsoft Edge (desktop window) are separately installed products, not redistributed.
-- Ollama is optional and its models have their own licensing and distribution conditions. Neither model weights nor executables are distributed.
-- The USB archive protocol implementation references public technical notes from [homescreen-mcp](https://github.com/kats1123/homescreen-mcp) and [IconShuffle](https://github.com/YakupEmreYerli/IconShuffle). Existing references are retained in the source. These are provenance references, not runtime dependencies.
-- Previous versions integrated the documented local automation API of [iPhoneMirror/Mirract](https://github.com/RayrenSX/iPhoneMirror). The adapter and its endpoints have been removed from the release-candidate tree. Historical commits retain that integration and attribution. No mirroring binary is included.
-
-This is a preliminary source inventory, not a legal opinion or a complete dependency/license audit. Before publication, verify redistribution permissions for any derived code, exact pinned dependency metadata and transitive dependencies. Preserve required notices. Do not relicense as MIT without confirming the rights and GPL compatibility.
+- [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) (GPL-3.0) talks to the iPhone over USB. It is included in `HomePilot.exe` with its dependencies; their licenses are in `THIRD_PARTY_LICENSES.txt`, attached to every release.
+- [homescreen-mcp](https://github.com/kats1123/homescreen-mcp) (MIT) and [IconShuffle](https://github.com/YakupEmreYerli/IconShuffle) (MIT) published the notes on the Home Screen format that HomePilot follows.
+- The executable is built with [PyInstaller](https://pyinstaller.org).
+- Apple Devices, Microsoft Edge and Ollama are separate products and are not included. Ollama models have their own licenses.
+- Versions before 1.0 could connect to [iPhoneMirror/Mirract](https://github.com/RayrenSX/iPhoneMirror). That integration was removed and remains only in the Git history.
