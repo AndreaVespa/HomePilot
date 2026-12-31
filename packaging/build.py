@@ -54,7 +54,7 @@ def main():
     licenses()
     exe=DIST/"HomePilot.exe"
     digest=hashlib.sha256(exe.read_bytes()).hexdigest()
-    (DIST/"SHA256SUMS.txt").write_text(f"{digest}  HomePilot.exe\n",encoding="ascii")
+    (DIST/"SHA256SUMS.txt").write_text(f"{digest}  HomePilot.exe\n",encoding="ascii",newline="\n")
     print(f"{exe} · {exe.stat().st_size/1e6:.1f} MB · {digest}")
 
 if __name__=="__main__": main()
