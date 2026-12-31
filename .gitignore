@@ -6,3 +6,13 @@ snapshots/
 *.plist
 *.local.json
 dist/
+*.env
+*.pem
+*.key
+*.mobileprovision
+*.p12
+*.log
+preferences.json
+backups/
+screenshots/
+*.zip

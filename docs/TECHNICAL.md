@@ -1,6 +1,9 @@
-# Protocollo e confini di esecuzione
+# Architecture
 
-V0.1 usa USBMux → Lockdown → com.apple.springboardservices → getIconState (formatVersion 2).
-Il parser mantiene il raw plist e assegna riferimenti di posizione distinti. Le categorie sono una proposta concettuale. Il sistema non espone setIconState/reloadIconState; non è un vincolo imposto al futuro progetto, ma una scelta per questa prova di fattibilità.
+The loopback UI calls the Python standard-library HTTP server; its private per-process token and Origin/Host checks protect the API against cross-origin requests. The Windows launcher uses Edge app mode.
 
-Per il mirroring futuro, iPhone Link v5.1.0 documenta CoreDeviceProxy, tunnel IPv6 in userspace, RemoteXPC su HTTP/2 e DisplayService (stream HEVC). Input virtuali tramite universalhidservice e servizio Indigo. Implementare come adattatore separato con test hardware, non come simulazione. La sessione agente dovrebbe essere limitata alle azioni di riordino Home; dopo ogni gesto verificare lo stato e interrompere su schermate inattese. Un eventuale metodo di scrittura diretta richiede validazione dell'archivio SpringBoard completo, inclusi widget e App Library, prima dell'uso su dati reali.
+Device operations use USBMux → Lockdown → SpringBoardServices. The reader parses formatVersion 2 and keeps original plist references. The planner uses deterministic layout validation and optional local AI or user-imported JSON. The apply transaction serializes the root archive, preserves supported special entries, checks capture freshness, saves a local backup, writes once and reads back. The root archive format and SpringBoard service are not a public stability contract.
+
+Live mirroring and virtual touch were previously offered through an optional external API adapter; that integration has been removed. The screenshot reference and destination guide are independent. Native screen streaming would require a separately designed and hardware-tested implementation, not merely a renamed external adapter.
+
+See homepilot/apply.py for cited protocol notes, homepilot/device.py for the read/asset path, and the tests for executable invariants.

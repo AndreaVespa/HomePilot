@@ -79,6 +79,7 @@ class ConsecutiveProposals(unittest.TestCase):
                 expect(page.locator("#count")).to_contain_text("5 app")
                 page.locator("#mode").select_option("external")
                 page.locator("#strategy").select_option("balanced")
+                page.locator("#inventory summary").click()
                 page.get_by_role("checkbox",name="Accesso rapido ChatGPT").check()
                 page.locator("#external-result").fill(json.dumps(payload(self.capture["capture_id"])))
                 expect(page.locator("#external-state")).to_contain_text("Proposta 1 applicata")

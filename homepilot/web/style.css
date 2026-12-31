@@ -29,3 +29,57 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
 
 /* Consistent preview grid and quiet, icon-free background. */
 .phone::before{background:radial-gradient(ellipse at 14% 9%,#50677c 0,transparent 58%),linear-gradient(155deg,#33465c,#172638 72%,#27475b)}.screen-grid:not(.widget-grid):not(.many-rows){grid-template-rows:repeat(6,minmax(0,1fr));overflow:hidden}.phone-app.favorite .app-name::before{content:none}.phone-app.favorite .icon{outline:1px solid #fff4;outline-offset:2px}.phone-app .app-name{font-size:10px;font-weight:500;line-height:1.2}.overview-phone{background:linear-gradient(155deg,#43596d,#16283b)}
+
+/* HomePilot desktop workspace — independent visual identity */
+:root{--bg:#edf0f5;--panel:#fff;--text:#172234;--muted:#607084;--line:#dce4ee;--accent:#315ae8;--soft:#eef2ff;--surface:#e9eef5;--shadow:0 6px 24px #17223408;--primary:#315ae8}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){--bg:#10141c;--panel:#1b2230;--text:#f0f3f9;--muted:#a9b5c8;--line:#303a4d;--accent:#a4baff;--soft:#28364c;--surface:#141b28;--shadow:0 6px 24px #0002}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#10141c;--panel:#1b2230;--text:#f0f3f9;--muted:#a9b5c8;--line:#303a4d;--accent:#a4baff;--soft:#28364c;--surface:#141b28;--shadow:0 6px 24px #0002}
+:root[data-theme=light]{color-scheme:light}
+*{scroll-margin-top:16px}
+body{font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;font-size:14px}
+main{max-width:1700px;padding:24px 30px 32px}
+header{margin-bottom:24px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.brand-mark{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#6888ff,#315ae8);box-shadow:0 4px 12px #315ae840}
+.brand p{font-size:13px;color:var(--muted)}
+h1{font-size:25px;font-weight:650}h2{font-size:17px;font-weight:650;letter-spacing:-.25px}
+.header-actions{display:flex;gap:8px;flex-wrap:wrap}
+.dashboard{display:grid;grid-template-columns:280px minmax(0,1fr);gap:20px;align-items:start}
+.control-column{display:grid;gap:14px;min-width:0}
+.editor-column{min-width:0}
+.toolbar,.settings,.pane,.inventory{border-radius:18px;padding:18px;box-shadow:var(--shadow)}
+.toolbar,.settings{margin:0}
+.toolbar h2,.settings h2{margin-bottom:12px}
+.control-column .actions{display:grid;grid-template-columns:1fr;gap:7px;width:100%}
+.control-column .actions button,.control-column .actions .file{width:100%;text-align:center;white-space:normal}
+.connection-line{margin:13px 0 4px;align-items:flex-start}.connection-line .usb-indicator{margin-top:5px}
+.settings{display:grid;gap:11px;align-items:stretch}
+.settings h2{margin:0 0 2px}
+.field,.field.grow{min-width:0;width:100%}
+.field label{font-size:12px;font-weight:600}
+.field select{width:100%;min-width:0}
+button,.file,select,input:not([type=checkbox]){border-radius:10px;padding:9px 12px}
+button.primary{background:var(--primary);border-color:var(--primary);color:white;box-shadow:0 2px 6px #315ae825}
+button.primary:hover:not(:disabled){background:#2447c6}
+.comparison{gap:16px}
+.pane>.heading{min-height:44px;align-items:flex-start}
+.viewport{padding:18px 8px;border-radius:13px;background:var(--surface)}
+.phone{width:min(310px,100%);border-width:5px;border-radius:33px;padding:17px 10px 11px;box-shadow:0 16px 27px #101a2b35}
+.phone::before{background:radial-gradient(ellipse at 10% 12%,#6a8aab 0,transparent 58%),linear-gradient(155deg,#435c7b,#25354d 67%,#284b60)}
+.phone-app .icon{max-width:50px}
+.phone-app .app-name{font-size:10px}
+.proposal-pane{border-top:3px solid var(--primary)}
+.apply-actions{display:grid;grid-template-columns:1fr 1fr}
+.apply-actions #auto-apply{grid-column:1/-1;font-size:14px;padding:12px}
+.manual-panel{margin-top:15px}.manual-panel summary{cursor:pointer;font-weight:600}
+.external-panel{padding:10px;min-width:0}
+.external-panel textarea{font-size:12px}
+.ai-state{overflow-wrap:anywhere}
+.setup-steps{padding-left:22px}
+.setup-steps li{padding:10px 0;border-bottom:1px solid var(--line)}
+.setup-steps p{color:var(--muted);font-size:13px}
+#setup-dialog{width:min(570px,94vw);max-height:85vh;overflow:auto}
+[hidden]{display:none!important}
+@media(max-width:1150px){main{padding:18px}.dashboard{grid-template-columns:240px minmax(0,1fr);gap:12px}.toolbar,.settings,.pane,.inventory{padding:12px}.comparison{gap:10px}.phone{padding:13px 6px 8px}.phone-app .app-name{font-size:9px}.dock{min-height:48px}}
+@media(max-width:960px){.dashboard{grid-template-columns:1fr}.control-column{grid-template-columns:1fr 1fr}.comparison{grid-template-columns:1fr 1fr}.phone{width:min(310px,100%)}}
+@media(max-width:640px){.control-column,.comparison{grid-template-columns:1fr}.header-actions button{font-size:12px}.inventory #current{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
