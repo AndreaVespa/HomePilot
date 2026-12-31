@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=homepilot-token]').content;
 const instance=document.querySelector('meta[name=homepilot-instance]').content;
 let layout=null, proposal=null, pinned=new Set(), favorites=new Set(), busy=false;
-let externalTimer=null,lastAppliedExternal=null;
+let externalTimer=null,lastAppliedExternal=null,applyResult=null,applyingLayout=false,mirrorBusy=false;
 let originalPage=0,proposedPage=0,folderPage=0,openFolder=null,folderOriginal=false;
 let icons=new Map(),reference=null,attempted=new Set(),screenshots=new Map(),showScreenshot=false;
 let assetBusy=false,referenceRequested=false,assetGeneration=0;
@@ -50,6 +50,7 @@ function externalValue(){return $('external-result').value.trim().replace(/^```(
 function controls(){
  for(const id of ['usb','demo','import','mode','strategy','discover','ai-test'])$(id).disabled=busy;
  for(const id of ['remember-category','remember-favorites','reset-memory'])$(id).disabled=busy||!isReal();
+ $('import-proposal').disabled=busy||!layout;
  $('plan').disabled=busy||!layout;$('snapshot').disabled=busy||!layout;$('export').disabled=busy||!proposal;
  $('assets').disabled=assetBusy||!isReal()||(layout.apps.every(a=>icons.has(a.id))&&!!reference);
  $('apply-changes').disabled=busy||!proposal||!changes.size;
@@ -69,6 +70,8 @@ function controls(){
  $('plan').textContent=$('mode').value==='external'?'Applica JSON':'Genera proposta';
  $('open-assistant').disabled=busy||!proposal;$('overview').disabled=busy||!proposal;
  $('verify').disabled=busy||!proposal||!isReal();
+ $('auto-apply').disabled=busy||assetBusy||mirrorBusy||!proposal||!isReal()||!!applyResult||!!changes.size;
+ $('restore-layout').disabled=busy||assetBusy||mirrorBusy||!isReal();
  document.querySelectorAll('#current input[type=checkbox]').forEach(x=>x.disabled=busy||x.dataset.dock==='true');
  document.querySelectorAll('[data-pinnable]').forEach(x=>x.disabled=busy);
  $('prev-original').disabled=!layout||originalPage===0;
@@ -184,7 +187,7 @@ function renderInventory(){
  const star=el('input');star.type='checkbox';star.dataset.dock=String(a.dock);star.checked=favorites.has(a.ref);star.disabled=a.dock||busy;star.setAttribute('aria-label','Accesso rapido '+a.name);star.onchange=()=>toggleFavorite(a.ref);const starLabel=el('label',undefined,'favorite-toggle');starLabel.title='Accesso rapido: '+a.name;starLabel.append(star,el('span','★'));row.append(pinLabel,starLabel);list.append(row);}section.append(list);curr.append(section);}
 }
 function load(data){
- assetGeneration++;assetInterrupted=false;layout=data;pinned=new Set();favorites=new Set();originalPage=0;resetExternal();$('inventory-search').value='';$('classification-search').value='';clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
+ applyResult=null;$('apply-result').hidden=true;assetGeneration++;assetInterrupted=false;layout=data;pinned=new Set();favorites=new Set();originalPage=0;resetExternal();$('inventory-search').value='';$('classification-search').value='';clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
  $('memory-status').textContent=isReal()?'Leggo le preferenze locali…':'La demo e i file importati non modificano la memoria locale.';
  $('count').textContent=data.apps.length+' app · '+data.pages+' pagine · '+(isReal()?'iPhone USB':data.source);
  renderInventory();renderAll();status(data.source+' — '+data.protected.length+' elementi protetti. La Libreria app non è inclusa.');
@@ -327,6 +330,16 @@ async function generatePlan(){
 }
 $('plan').onclick=generatePlan;
 $('external-apply').onclick=generatePlan;
+$('import-proposal').onchange=async()=>{
+ const file=$('import-proposal').files[0];if(!file||!layout||busy)return;
+ try{
+   if(file.size>5*1024*1024)throw Error('Proposta troppo grande.');
+   const raw=await file.text();JSON.parse(raw);
+   $('mode').value='external';$('strategy').value='thematic';$('external-result').value=raw;controls();
+   await generatePlan();
+ }catch(e){status(e.message,true);}
+ finally{$('import-proposal').value='';}
+};
 $('external-result').oninput=()=>{
  clearTimeout(externalTimer);externalTimer=null;controls();
  const raw=externalValue();
@@ -375,6 +388,7 @@ async function restoreSession(){
    pinned=new Set(saved.pinned||[]);renderInventory();
    if(saved.plan){$('mode').value=saved.plan.requested_mode||saved.plan.mode;$('local-model').value=saved.plan.model||'qwen3:4b';$('strategy').value=saved.plan.strategy;$('preference').value=saved.preference||'';showPlan(saved.plan);}
    else renderAll();
+   if(saved.apply_result)displayApplyResult(saved.apply_result);
    await refreshMemory(!saved.plan);
    status('Ultima acquisizione ripristinata. Leggi nuovamente l’iPhone se la Home è cambiata.');
    if(isReal()&&(!layout.apps.every(a=>icons.has(a.id))||!reference))fetchAssets();
@@ -414,6 +428,31 @@ function renderGuide(){
    list.append(row);
  }
 }
+function displayApplyResult(result){
+ applyResult=result;const box=$('apply-result');box.replaceChildren();box.hidden=false;
+ box.append(el('strong',result.match?'✓ Disposizione verificata':'Esito non verificato'),el('p',result.message));
+ if(result.extra_pages)box.append(el('p',result.extra_pages+' pagine aggiuntive con elementi speciali originali.','muted'));
+ if(result.backup)box.append(el('small','Backup locale: '+result.backup,'muted'));
+ controls();
+}
+async function applyToPhone(restore=false){
+ if(busy||!isReal()||(!restore&&(!proposal||applyResult||changes.size)))return;
+ if(restore&&!window.confirm('Ripristinare l’ultimo backup di layout di questo iPhone?'))return;
+ // Stop visual polling. Do not mix manual mirror input with the USB transaction.
+ if(mirrorPlaying){mirrorPlaying=false;mirrorEpoch++;mirrorFrame=null;mirrorPoints=[];$('mirror-confirm').checked=false;mirrorControls();}
+ applyingLayout=true;mirrorControls();
+ try{
+   await run(restore?'Ripristino backup e verifica USB…':'Salvo il backup, applico e verifico la disposizione USB. Attendi…',async()=>{
+     const box=$('apply-result');box.hidden=false;box.textContent='Operazione in corso. Non scollegare l’iPhone e non modificare la Home.';
+     try{
+       const r=await call(restore?'restore-layout':'apply',{fingerprint:layout.fingerprint,revision:proposal?.revision,confirm:true});
+       displayApplyResult(r);status(r.message,!r.match);
+     }catch(e){box.textContent=e.message;throw e;}
+   });
+ }finally{applyingLayout=false;mirrorControls();controls();}
+}
+$('auto-apply').onclick=()=>applyToPhone(false);
+$('restore-layout').onclick=()=>applyToPhone(true);
 $('open-assistant').onclick=()=>{$('mirror-panel').scrollIntoView({behavior:'smooth'});};
 $('verify').onclick=()=>run('Rileggo la Home dello stesso iPhone…',async()=>{
  const r=await call('verify',{fingerprint:layout.fingerprint,revision:proposal.revision});
@@ -424,7 +463,7 @@ $('verify').onclick=()=>run('Rileggo la Home dello stesso iPhone…',async()=>{
  if(r.unexpected.length)box.append(el('p',r.unexpected.length+' posizionamenti non previsti rispetto alla proposta.','muted'));
  status(r.match?'Corrispondenza logica verificata. Widget e posizione esatta non verificati.':'Verifica completata: restano differenze.');
 });
-let mirrorConnected=false,mirrorSelected=false,mirrorPlaying=false,mirrorBusy=false,mirrorEpoch=0,mirrorFrame=null,mirrorPoints=[];
+let mirrorConnected=false,mirrorSelected=false,mirrorPlaying=false,mirrorEpoch=0,mirrorFrame=null,mirrorPoints=[];
 function mirrorStatus(message){$('mirror-status').textContent=message;}
 function mirrorControls(){
  $('mirror-connect').disabled=mirrorBusy;$('mirror-disconnect').disabled=!mirrorConnected||mirrorBusy;
@@ -432,7 +471,7 @@ function mirrorControls(){
  $('mirror-live').disabled=!mirrorSelected||mirrorBusy;$('mirror-live').textContent=mirrorPlaying?'Ferma immagini live':'Avvia immagini live';
  $('mirror-freeze').disabled=!mirrorSelected||mirrorBusy;
  $('mirror-screenshot').disabled=!layout||!mirrorFrame||mirrorPlaying||mirrorBusy;
- const ready=!!mirrorFrame&&!mirrorPlaying&&!mirrorBusy&&mirrorFrame.control;
+ const ready=!!mirrorFrame&&!mirrorPlaying&&!mirrorBusy&&!applyingLayout&&mirrorFrame.control;
  $('mirror-confirm').disabled=!ready;$('mirror-gesture').disabled=!ready;
  $('mirror-send').disabled=!ready||!$('mirror-confirm').checked||mirrorPoints.length!==(['swipe','drag'].includes($('mirror-gesture').value)?2:1);
  $('mirror-points').textContent=mirrorPoints.length?mirrorPoints.map((p,i)=>(i+1)+': '+p.x+', '+p.y).join(' → '):'Blocca un fotogramma e seleziona il punto sullo schermo.';

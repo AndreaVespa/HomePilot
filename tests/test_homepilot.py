@@ -123,9 +123,9 @@ class HttpTest(unittest.TestCase):
     def test_reject_requests_without_token(self):
         with self.assertRaises(urllib.error.HTTPError) as err:self.request("demo",{},token=False)
         self.assertEqual(err.exception.code,403)
-    def test_no_write_endpoint(self):
+    def test_apply_requires_explicit_confirmation(self):
         with self.assertRaises(urllib.error.HTTPError) as err:self.request("apply",{})
-        self.assertEqual(err.exception.code,404)
+        self.assertEqual(err.exception.code,400)
     def test_stale_snapshot_rejected(self):
         self.request("demo",{})
         with self.assertRaises(urllib.error.HTTPError) as err:self.request("plan",{"fingerprint":"bad","mode":"offline"})

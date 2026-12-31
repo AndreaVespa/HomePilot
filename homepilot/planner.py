@@ -318,3 +318,29 @@ def validate_external(layout,pinned,learned,capture_id,value):
         raise ValueError("App rapide suggerite non valide.")
     validated={a["ref"]:learned.get(a["id"],known_category(a)) or assignments[a["ref"]] for a in items}
     return validated,list(dict.fromkeys(favorites))
+
+
+def exported_design(layout,pinned,capture_id,value):
+    """Reuse a saved designed proposal only when the exact original Home matches."""
+    if not isinstance(value,dict) or value.get("fingerprint")!=layout["fingerprint"] or not value.get("designed"):
+        raise ValueError("Il file proposta non corrisponde alla Home acquisita o non contiene pagine progettate.")
+    allowed={a["ref"] for a in eligible(layout,pinned)}
+    rows=value.get("classification",[])
+    if not isinstance(rows,list):raise ValueError("Classificazione esportata non valida.")
+    assignments={r["ref"]:r["category"] for r in rows}
+    if set(assignments)!=allowed:raise ValueError("Le app disponibili sono cambiate: rigenera il prompt.")
+    visual=value.get("visual",{})
+    pages=[]
+    for i,page in enumerate(visual.get("pages",[])):
+        items=[]
+        for n in page:
+            if not n:continue
+            if n["kind"]=="app" and n["ref"] in allowed:items.append(n["ref"])
+            elif n["kind"]=="folder" and n["ref"].startswith("suggested-"):
+                refs=[a["ref"] for fp in n["pages"] for a in fp]
+                items.append({"folder":n["name"],"apps":refs})
+        if items:
+            titles=visual.get("page_titles",[])
+            pages.append({"title":titles[i] if i<len(titles) else "Pagina "+str(i+1),"items":items})
+    suggested=[r for r in value.get("favorites",[]) if r in allowed][:8]
+    return {"capture":capture_id,"assignments":assignments,"favorites":suggested,"pages":pages}

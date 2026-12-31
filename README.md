@@ -1,6 +1,6 @@
-# HomePilot — v0.8.1
+# HomePilot — v0.9.0
 
-Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. Il motore USB legge la Home senza scriverla. Dalla v0.7 l'assistente opzionale iPhoneMirror invia solo gesti esplicitamente confermati dall'utente.
+Prototipo per Windows 11 che legge la Home di un iPhone autorizzato, progetta cartelle e, dalla v0.9, offre applicazione USB sperimentale dopo un clic esplicito. Nessun account o chiave API obbligatori. L'assistente iPhoneMirror rimane opzionale.
 
 ## Avvio su Windows
 
@@ -142,3 +142,14 @@ La ricostruzione usa intenzionalmente uno sfondo neutro: il servizio Apple può 
 - Le app rapide suggerite dall'AI non diventano preferiti manuali. Solo quelli selezionati dall'utente (o recuperati dalla memoria locale) sono vincoli per il JSON successivo. Lo stesso ID di acquisizione resta valido per più proposte fino a una nuova lettura. Se è presente `pages`, il layout progettato viene sempre usato, anche quando era selezionata una disposizione diversa.
 - Il prompt esterno chiede di ricercare sul web le app ignote prima di assegnare Altro, preferendo App Store e fonti ufficiali e senza indovinare le identità ambigue. La ricerca è eseguita dall'AI esterna, se disponibile, non da HomePilot; nessuna nuova connessione cloud automatica. Il prompt preferisce cartelle utili per finanze e salute.
 - Nessuna nuova dipendenza obbligatoria. I test verificano due proposte consecutive, preferiti manuali e AI separati, rifiuto di acquisizioni scadute e listener JavaScript. Il test di browser completo è opzionale se Playwright e Chromium reali sono disponibili.
+
+## v0.9.0 — Applica all’iPhone (sperimentale)
+
+1. Prima di aggiornare, puoi esportare una proposta progettata che ti piace con **Esporta**.
+2. Dopo l'aggiornamento leggi lo stesso iPhone via USB; con **Apri proposta salvata** puoi recuperare il JSON esportato se l'impronta del layout è ancora identica. Altrimenti rigenera la proposta.
+3. Premi **Applica all’iPhone** una sola volta. Il telefono va mantenuto sbloccato e collegato; non serve iPhoneMirror né Ollama per l'applicazione.
+4. Il motore salva l'originale localmente, verifica nuovamente l'acquisizione, invia una sola disposizione USB e rilegge l'ordine delle app/cartelle due volte. In caso di esito incerto non ripete la scrittura. Il pulsante **Ripristina backup** consente un ripristino esplicito con un ulteriore backup prima della scrittura.
+
+Limiti importanti: usa un servizio Apple privato e un formato root archive con `ignored`, che mantiene fuori dalla Home le app installate non presenti nella disposizione. La Libreria app non è direttamente leggibile: app nascoste, web clip mai acquisite, spazi liberi e pagine nascoste non sono interamente verificabili. Il backup della disposizione non è un backup integrale dell'iPhone e non garantisce il recupero degli spazi o delle configurazioni dei widget. I widget con dimensioni non note e gli elementi non serializzabili vengono rifiutati prima della scrittura. Gli elementi speciali renderizzabili ma separati dal piano vengono conservati in pagine aggiuntive, raggruppati per pagina originale. La verifica confronta l'ordine delle app, le cartelle e l'identità/dimensione dei widget quando riportata da iOS, non il loro contenuto. Nessuna installazione o disinstallazione di app.
+
+Protocollo consultato: [Homescreen MCP](https://github.com/kats1123/homescreen-mcp) (root archive e Libreria app), [IconShuffle](https://github.com/YakupEmreYerli/IconShuffle/blob/main/CONTRIBUTING.md) (inventario User/System e scrittura con verifica), [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) (SpringBoardServices e InstallationProxy). Implementazione indipendente. Test simulati, **non ancora collaudato su un iPhone Windows reale**.
