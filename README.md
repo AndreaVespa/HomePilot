@@ -1,4 +1,4 @@
-# HomePilot — v0.7.0
+# HomePilot — v0.8.0
 
 Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. Il motore USB legge la Home senza scriverla. Dalla v0.7 l'assistente opzionale iPhoneMirror invia solo gesti esplicitamente confermati dall'utente.
 
@@ -127,3 +127,11 @@ La ricostruzione usa intenzionalmente uno sfondo neutro: il servizio Apple può 
 - Non è ancora l'applicazione automatica dell'intero piano. Non si invia `setIconState` sul formato legacy: vi sono rischi documentati di perdita di impaginazione o di elementi della Libreria app (vedi [limiti del formato](https://github.com/kats1123/homescreen-mcp) e [ricerca SpringBoard](https://github.com/dnicolson/iOS-Home-Screen-Layout-Editor)). Il controllo guidato non richiede una riscrittura del plist.
 - Compatibilità da verificare sul dispositivo reale; i test usano fixture e server API simulato. Nessuna nuova dipendenza Python o reinstallazione Ollama. La funzione mirroring richiede un'installazione iPhoneMirror compatibile e configurata dall'utente.
 
+
+## v0.8.0 — disposizione visiva progettata dall’AI
+
+- In modalità ChatGPT/Claude e **Pagine progettate / tematiche**, il nuovo prompt richiede la Home completa: pagine ordinate, app singole e cartelle con ordine interno. Non solo categorie. Il JSON precedente rimane compatibile, ma genera solo la disposizione tematica automatica.
+- Il formato opzionale `pages` contiene oggetti con `title` e `items`; ogni cella è un ref oppure `{"folder":"Nome","apps":["ref","ref"]}`. Massimo 20 celle per pagina, 2–12 app per cartella, una categoria nota per cartella. Tutte le occorrenze devono comparire una volta. Dock, widget riconosciuti e posizioni bloccate restano fuori dal piano AI. Le app rapide devono rimanere singole.
+- Le pagine progettate vengono inserite in ordine negli spazi disponibili, senza cambiare l’indice delle pagine ancorate; la proposta si apre sulla prima pagina organizzata. Se modifichi una categoria manualmente, il piano torna tematico: rigenera il prompt per riprogettare le pagine.
+- Anteprima con griglia regolare e sfondo neutro senza icone sovrapposte. Inclusi i miglioramenti diagnostici del backend locale (porta stabile e recupero interfaccia). Nessuna nuova dipendenza.
+- È una simulazione: non applica automaticamente l’intero layout all’iPhone.

@@ -133,3 +133,21 @@ def make_themed_visual(visual, folders, retained, direct, themes, priority_refs)
         add(title,nodes)
     result["page_titles"]=[name or "Pagina mantenuta" for name in names]
     return result
+
+def make_designed_visual(visual,retained,designed):
+    """Place explicit AI pages only in available positions; keep anchors at original indices."""
+    result=make_proposal_visual(visual,[],retained,[])
+    capacity=result["capacity"]
+    pages=result["pages"]
+    titles=["Widget · pagina mantenuta" if i in result["widget_pages"] else "Posizioni mantenute" if any(p) else "" for i,p in enumerate(pages)]
+    for title,nodes in designed:
+        if len(nodes)>capacity:
+            raise ValueError("La pagina progettata supera la capacità della Home.")
+        cells=nodes+[None]*(capacity-len(nodes))
+        index=next((i for i,p in enumerate(pages) if not any(p)),len(pages))
+        if index==len(pages):
+            pages.append(cells);titles.append(title)
+        else:
+            pages[index]=cells;titles[index]=title
+    result["page_titles"]=[name or "Pagina mantenuta" for name in titles]
+    return result

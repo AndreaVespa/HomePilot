@@ -1,6 +1,6 @@
 """Private loopback web UI, no external scripts or network server exposure."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import asyncio, base64, json, plistlib, secrets, threading, webbrowser, os, subprocess, sys
+import asyncio, base64, json, plistlib, secrets, threading, webbrowser, os, subprocess, sys, argparse, socket
 from pathlib import Path
 from .device import read_usb, read_visual_assets
 from .discovery import discover
@@ -12,9 +12,11 @@ from .verification import verify_plan
 from .sample import DEMO
 from .visual import move_preview
 from . import __version__
+from .startup import DEFAULT_PORT,APP_ID,service_url,probe,startup_message
 
 WEB = Path(__file__).parent / "web"
 TOKEN = secrets.token_urlsafe(32)
+INSTANCE = secrets.token_urlsafe(12)
 MAX_BODY = 8*1024*1024
 state_lock = threading.Lock()
 device_lock = threading.Lock()
@@ -93,12 +95,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.host_ok():
             self.send_error(403); return
+        if self.path=="/health":
+            self.respond({"app":APP_ID,"ok":True,"version":__version__,"instance":INSTANCE}); return
         routes={"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8")}
         if self.path not in routes:
             self.send_error(404); return
         filename,mime=routes[self.path]
         data=(WEB/filename).read_bytes()
-        if self.path=="/": data=data.replace(b"__TOKEN__",TOKEN.encode())
+        if self.path=="/": data=data.replace(b"__TOKEN__",TOKEN.encode()).replace(b"__INSTANCE__",INSTANCE.encode())
         self.send_response(200); self.headers_common(mime,len(data)); self.wfile.write(data)
     def do_POST(self):
         if not self.host_ok() or not secrets.compare_digest(self.headers.get("X-HomePilot-Token",""),TOKEN) or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
@@ -149,11 +153,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Acquisizione non più corrente. Aggiorna la pagina.")
                 if self.path=="/api/external-prompt":
                     pinned=body.get("pinned",[])
-                    build_plan(current["layout"],pinned)
+                    build_plan(current["layout"],pinned,favorites=body.get("favorites",[]))
                     memory,_=memory_for(current)
                     preference=body.get("preference","")
                     if not isinstance(preference,str): raise ValueError("Preferenza non valida.")
-                    result={"prompt":external_prompt(current["layout"],pinned,memory["categories"],current["capture_id"],preference)}
+                    result={"prompt":external_prompt(current["layout"],pinned,memory["categories"],current["capture_id"],preference,body.get("favorites",[]))}
                 elif self.path=="/api/verify":
                     if not current["serial"] or not current["plan"]:
                         raise ValueError("Acquisisci lo stesso iPhone USB e genera una proposta.")
@@ -226,6 +230,7 @@ class Handler(BaseHTTPRequestHandler):
                         if len(updates)<len({a["id"] for a in current["layout"]["apps"] if a["ref"] in changes}):
                             result["memory_warning"]="Alcune correzioni contrastanti o prive di bundle ID valido non sono state memorizzate."
                     if warning: result["memory_warning"]=warning
+                    if plan.get("designed"): result["ai_warning"]="Categorie modificate: rigenera il prompt per progettare di nuovo le pagine AI; è mostrata la disposizione tematica automatica."
                     result=store_plan(current,result,current["pinned"],current["preference"],current["revision"],save)
                 else:
                     pinned=body.get("pinned",[])
@@ -238,6 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not isinstance(preference,str): raise ValueError("Preferenza non valida.")
                     memory,warning=memory_for(current)
                     assignments=None
+                    designed_pages=None
                     ai_warning=None
                     actual_mode=mode
                     model=check_model(body.get("model","qwen3:4b"))
@@ -250,8 +256,11 @@ class Handler(BaseHTTPRequestHandler):
                     elif mode=="external":
                         assignments,suggested=validate_external(current["layout"],pinned,memory["categories"],current["capture_id"],body.get("external"))
                         favorites=list(dict.fromkeys([*favorites,*suggested]))
+                        if "pages" in body["external"] and body.get("strategy","balanced")=="thematic":
+                            designed_pages=body["external"]["pages"]
+                            if not isinstance(designed_pages,list): raise ValueError("Pagine AI non valide.")
                     result=build_plan(current["layout"],pinned,assignments,strategy=body.get("strategy","balanced"),
-                                      favorites=favorites,learned=memory["categories"],external=mode=="external")
+                                      favorites=favorites,learned=memory["categories"],external=mode=="external",designed_pages=designed_pages)
                     result["mode"]=actual_mode
                     result["requested_mode"]=mode
                     result["model"]=model
@@ -286,10 +295,49 @@ def open_desktop(url):
                     pass
     webbrowser.open(url)
 
-if __name__=="__main__":
-    with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
-        url=f"http://127.0.0.1:{server.server_port}/"
-        print("HomePilot "+__version__+" · "+url+" (Ctrl+C per chiudere)",flush=True)
-        open_desktop(url)
+class LocalServer(ThreadingHTTPServer):
+    # On Windows, prevent a second process from binding the same local port.
+    allow_reuse_address=sys.platform!="win32"
+    def server_bind(self):
+        if sys.platform=="win32" and hasattr(socket,"SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        super().server_bind()
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description="HomePilot, servizio locale.")
+    parser.add_argument("--port",type=int,default=DEFAULT_PORT)
+    parser.add_argument("--no-browser",action="store_true")
+    parser.add_argument("--diagnose",action="store_true")
+    args=parser.parse_args(argv)
+    if not 1<=args.port<=65535: parser.error("Porta non valida.")
+    url=service_url(args.port)
+    if args.diagnose:
+        health=probe(args.port)
+        print(f"HomePilot installato: {__version__}",flush=True)
+        print(f"Indirizzo locale: {url}",flush=True)
+        print(f"Servizio: {'ONLINE · '+health['version'] if health else 'OFFLINE / non raggiungibile'}",flush=True)
+        print("Rilevamento USB (senza pairing): "+json.dumps(asyncio.run(discover()),ensure_ascii=False),flush=True)
+        return 0
+    try:
+        server=LocalServer(("127.0.0.1",args.port),Handler)
+    except OSError:
+        existing=probe(args.port)
+        print(startup_message(args.port,existing),flush=True)
+        if existing and existing["version"]==__version__:
+            if not args.no_browser: open_desktop(url)
+            return 0
+        return 1
+    with server:
+        print("HomePilot "+__version__+" · "+url,flush=True)
+        print("Lascia questo terminale aperto. Ctrl+C arresta il servizio.",flush=True)
+        if not args.no_browser:
+            try: open_desktop(url)
+            except Exception:
+                print("Impossibile aprire il browser. Apri manualmente "+url,flush=True)
         try: server.serve_forever()
         except KeyboardInterrupt: pass
+    print("Servizio HomePilot arrestato.",flush=True)
+    return 0
+
+if __name__=="__main__":
+    raise SystemExit(main())

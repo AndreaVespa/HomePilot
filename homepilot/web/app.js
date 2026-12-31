@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=homepilot-token]').content;
+const instance=document.querySelector('meta[name=homepilot-instance]').content;
 let layout=null, proposal=null, pinned=new Set(), favorites=new Set(), busy=false;
 let originalPage=0,proposedPage=0,folderPage=0,openFolder=null,folderOriginal=false;
 let icons=new Map(),reference=null,attempted=new Set(),screenshots=new Map(),showScreenshot=false;
@@ -8,7 +9,37 @@ let assetBusy=false,referenceRequested=false,assetGeneration=0;
 let discoverBusy=false,lastUsb=null,assetInterrupted=false,changes=new Map(),dragging=false;
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function status(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}
-async function call(path,body={}){if(body.fingerprint&&layout)body={...body,capture_id:layout.capture_id};const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-HomePilot-Token':token},body:JSON.stringify(body)});const result=await res.json();if(!res.ok)throw Error(result.error||'Errore');return result;}
+function backendNotice(message){
+ $('backend-message').textContent=message;
+ $('backend-banner').hidden=!message;
+}
+let healthBusy=false;
+async function checkBackend(){
+ if(healthBusy)return;
+ healthBusy=true;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
+ try{
+   const response=await fetch('/health',{cache:'no-store',signal:controller.signal});
+   const info=await response.json();
+   if(!response.ok||info.app!=='HomePilot'||!info.ok)throw Error('Servizio non valido');
+   if(info.instance!==instance)backendNotice('Il servizio è stato riavviato. Ricarica l’interfaccia per collegarti alla nuova sessione.');
+   else backendNotice('');
+ }catch(e){backendNotice('Servizio HomePilot non raggiungibile. Lascia aperto il terminale di Start-HomePilot.cmd; se è chiuso riavvialo, poi ricarica.');}
+ finally{clearTimeout(timer);healthBusy=false;}
+}
+async function call(path,body={}){
+ if(body.fingerprint&&layout)body={...body,capture_id:layout.capture_id};
+ let res;
+ try{res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-HomePilot-Token':token},body:JSON.stringify(body)});}
+ catch(e){await checkBackend();throw Error('Servizio locale non raggiungibile. Verifica che il terminale HomePilot sia ancora aperto. Nessuna azione è stata ripetuta.');}
+ if(res.status===403){await checkBackend();throw Error('Sessione non autorizzata o scaduta. Ricarica l’interfaccia.');}
+ let result;
+ try{result=await res.json();}catch(e){await checkBackend();throw Error('Risposta del servizio locale non valida. Ricarica l’interfaccia.');}
+ if(!res.ok)throw Error(result.error||'Errore del servizio');
+ return result;
+}
+$('backend-reload').onclick=()=>window.location.reload();
+
 function isReal(){return layout&&layout.source.startsWith('iPhone USB');}
 function controls(){
  for(const id of ['usb','demo','import','mode','strategy','discover','ai-test'])$(id).disabled=busy;
@@ -181,7 +212,7 @@ $('apply-changes').onclick=()=>run('Aggiorno la proposta senza usare Ollama…',
  changes.clear();showPlan(data);$('classification-review').open=true;status('Correzioni applicate all’anteprima. Nessuna modifica all’iPhone.');await refreshMemory(false);
 });
 
-function showPlan(data){changes.clear();$('verify-result').hidden=true;proposal=data;favorites=new Set(data.favorites||[]);renderReview(data);renderInventory();proposedPage=0;const warnings=[data.ai_warning,data.memory_warning].filter(Boolean);$('plan-warning').hidden=!warnings.length;$('plan-warning').textContent=warnings.join(' ');$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+(data.quick_count||0)+' rapide · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':data.mode==='external'?'AI esterna':'Offline');renderAll();status('Proposta pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
+function showPlan(data){changes.clear();$('verify-result').hidden=true;proposal=data;favorites=new Set(data.favorites||[]);renderReview(data);renderInventory();proposedPage=data.visual.page_titles?.findIndex(t=>t!=='Widget · pagina mantenuta'&&t!=='Posizioni mantenute'&&t!=='Pagina mantenuta')??0;if(proposedPage<0)proposedPage=0;const warnings=[data.ai_warning,data.memory_warning].filter(Boolean);$('plan-warning').hidden=!warnings.length;$('plan-warning').textContent=warnings.join(' ');$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+(data.quick_count||0)+' rapide · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':data.mode==='external'?(data.designed?'Pagine AI progettate':'AI esterna · categorie'):'Offline');renderAll();status('Proposta pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
 function visit(node,ids){if(!node)return;if(node.kind==='app')ids.add(node.id);else if(node.kind==='folder')for(const page of node.pages)for(const child of page)visit(child,ids);}
 function priorityIDs(){const ids=new Set();for(const node of layout.visual.dock)visit(node,ids);for(const node of layout.visual.pages[originalPage]||[])visit(node,ids);return [...ids];}
 function visibleIDs(){
@@ -257,7 +288,7 @@ $('next-original').onclick=()=>{originalPage++;showScreenshot=false;renderAll();
 $('prev-proposed').onclick=()=>{proposedPage--;renderAll();};
 $('next-proposed').onclick=()=>{proposedPage++;renderAll();};
 $('external-prompt').onclick=()=>run('Preparo il prompt da copiare…',async()=>{
- const data=await call('external-prompt',{fingerprint:layout.fingerprint,pinned:[...pinned],preference:$('preference').value});
+ const data=await call('external-prompt',{fingerprint:layout.fingerprint,pinned:[...pinned],favorites:[...favorites],preference:$('preference').value});
  $('external-text').value=data.prompt;$('external-text').focus();$('external-text').select();status('Prompt pronto: copialo in ChatGPT o Claude, poi incolla il JSON.');
 });
 $('plan').onclick=()=>run($('mode').value==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':'Genero la proposta...',async()=>{
@@ -312,7 +343,8 @@ async function restoreSession(){
    if(isReal()&&(!layout.apps.every(a=>icons.has(a.id))||!reference))fetchAssets();
  });
 }
-controls();restoreSession();refreshDiscovery();refreshAI();
+controls();restoreSession();refreshDiscovery();refreshAI();checkBackend();
+setInterval(()=>{if(!document.hidden)checkBackend();},5000);
 setInterval(()=>{if(!document.hidden&&!busy)refreshDiscovery();},6000);
 
 function renderOverview(){
