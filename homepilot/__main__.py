@@ -219,6 +219,7 @@ class Handler(BaseHTTPRequestHandler):
                     memory,warning=memory_for(current)
                     result=build_plan(current["layout"],current["pinned"],assignments,plan["strategy"],manual,
                                       favorites=plan.get("favorites",[]),learned=memory["categories"],external=plan["mode"]=="external")
+                    result["manual_favorites"]=plan.get("manual_favorites",[] if plan["mode"]=="external" else plan.get("favorites",[]))
                     result["mode"]=plan["mode"]
                     result["requested_mode"]=plan.get("requested_mode",plan["mode"])
                     result["model"]=plan.get("model","qwen3:4b")
@@ -235,8 +236,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     pinned=body.get("pinned",[])
                     favorites=body.get("favorites",[])
+                    strategy=body.get("strategy","balanced")
                     # Validate preferences before invoking the model.
-                    build_plan(current["layout"],pinned,favorites=favorites,strategy=body.get("strategy","balanced"))
+                    build_plan(current["layout"],pinned,favorites=favorites,strategy=strategy)
+                    manual_favorites=list(dict.fromkeys(favorites))
                     mode=body.get("mode")
                     if mode not in ("offline","ollama","external"): raise ValueError("Metodo sconosciuto.")
                     preference=body.get("preference","")
@@ -256,11 +259,13 @@ class Handler(BaseHTTPRequestHandler):
                     elif mode=="external":
                         assignments,suggested=validate_external(current["layout"],pinned,memory["categories"],current["capture_id"],body.get("external"))
                         favorites=list(dict.fromkeys([*favorites,*suggested]))
-                        if "pages" in body["external"] and body.get("strategy","balanced")=="thematic":
+                        if "pages" in body["external"]:
+                            strategy="thematic"
                             designed_pages=body["external"]["pages"]
                             if not isinstance(designed_pages,list): raise ValueError("Pagine AI non valide.")
-                    result=build_plan(current["layout"],pinned,assignments,strategy=body.get("strategy","balanced"),
+                    result=build_plan(current["layout"],pinned,assignments,strategy=strategy,
                                       favorites=favorites,learned=memory["categories"],external=mode=="external",designed_pages=designed_pages)
+                    result["manual_favorites"]=manual_favorites
                     result["mode"]=actual_mode
                     result["requested_mode"]=mode
                     result["model"]=model

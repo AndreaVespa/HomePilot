@@ -1,4 +1,4 @@
-# HomePilot — v0.8.0
+# HomePilot — v0.8.1
 
 Prototipo per Windows 11 che legge la Home di un iPhone autorizzato e suggerisce cartelle ordinate. Nessun account o chiave API. Il motore USB legge la Home senza scriverla. Dalla v0.7 l'assistente opzionale iPhoneMirror invia solo gesti esplicitamente confermati dall'utente.
 
@@ -135,3 +135,10 @@ La ricostruzione usa intenzionalmente uno sfondo neutro: il servizio Apple può 
 - Le pagine progettate vengono inserite in ordine negli spazi disponibili, senza cambiare l’indice delle pagine ancorate; la proposta si apre sulla prima pagina organizzata. Se modifichi una categoria manualmente, il piano torna tematico: rigenera il prompt per riprogettare le pagine.
 - Anteprima con griglia regolare e sfondo neutro senza icone sovrapposte. Inclusi i miglioramenti diagnostici del backend locale (porta stabile e recupero interfaccia). Nessuna nuova dipendenza.
 - È una simulazione: non applica automaticamente l’intero layout all’iPhone.
+
+## v0.8.1 — nuove proposte senza riacquisizione
+
+- Incollare un nuovo JSON completo in ChatGPT/Claude avvia l'importazione della proposta nell'anteprima; il pulsante Applica JSON permette di ripeterla manualmente. Il numero di revisione identifica la nuova proposta. Una risposta non valida mantiene la precedente e mostra l'errore nel pannello JSON.
+- Le app rapide suggerite dall'AI non diventano preferiti manuali. Solo quelli selezionati dall'utente (o recuperati dalla memoria locale) sono vincoli per il JSON successivo. Lo stesso ID di acquisizione resta valido per più proposte fino a una nuova lettura. Se è presente `pages`, il layout progettato viene sempre usato, anche quando era selezionata una disposizione diversa.
+- Il prompt esterno chiede di ricercare sul web le app ignote prima di assegnare Altro, preferendo App Store e fonti ufficiali e senza indovinare le identità ambigue. La ricerca è eseguita dall'AI esterna, se disponibile, non da HomePilot; nessuna nuova connessione cloud automatica. Il prompt preferisce cartelle utili per finanze e salute.
+- Nessuna nuova dipendenza obbligatoria. I test verificano due proposte consecutive, preferiti manuali e AI separati, rifiuto di acquisizioni scadute e listener JavaScript. Il test di browser completo è opzionale se Playwright e Chromium reali sono disponibili.

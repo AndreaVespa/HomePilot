@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const token=document.querySelector('meta[name=homepilot-token]').content;
 const instance=document.querySelector('meta[name=homepilot-instance]').content;
 let layout=null, proposal=null, pinned=new Set(), favorites=new Set(), busy=false;
+let externalTimer=null,lastAppliedExternal=null;
 let originalPage=0,proposedPage=0,folderPage=0,openFolder=null,folderOriginal=false;
 let icons=new Map(),reference=null,attempted=new Set(),screenshots=new Map(),showScreenshot=false;
 let assetBusy=false,referenceRequested=false,assetGeneration=0;
@@ -41,6 +42,11 @@ async function call(path,body={}){
 $('backend-reload').onclick=()=>window.location.reload();
 
 function isReal(){return layout&&layout.source.startsWith('iPhone USB');}
+function resetExternal(){
+ clearTimeout(externalTimer);externalTimer=null;lastAppliedExternal=null;
+ $('external-text').value='';$('external-result').value='';$('external-state').textContent='';
+}
+function externalValue(){return $('external-result').value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();}
 function controls(){
  for(const id of ['usb','demo','import','mode','strategy','discover','ai-test'])$(id).disabled=busy;
  for(const id of ['remember-category','remember-favorites','reset-memory'])$(id).disabled=busy||!isReal();
@@ -59,6 +65,8 @@ function controls(){
  $('local-model-field').hidden=$('mode').value!=='ollama';$('local-model').disabled=busy;
  $('external-prompt').disabled=busy||!layout;
  $('external-result').disabled=busy;
+ $('external-apply').disabled=busy||!layout||!externalValue();
+ $('plan').textContent=$('mode').value==='external'?'Applica JSON':'Genera proposta';
  $('open-assistant').disabled=busy||!proposal;$('overview').disabled=busy||!proposal;
  $('verify').disabled=busy||!proposal||!isReal();
  document.querySelectorAll('#current input[type=checkbox]').forEach(x=>x.disabled=busy||x.dataset.dock==='true');
@@ -86,7 +94,7 @@ function iconNode(node,mini=false){
 }
 function togglePin(ref){
  if(busy)return;
- pinned.has(ref)?pinned.delete(ref):pinned.add(ref);$('external-text').value='';$('external-result').value='';
+ pinned.has(ref)?pinned.delete(ref):pinned.add(ref);resetExternal();
  clearProposal();renderInventory();renderAll();if($('folder-dialog').open)renderFolder();controls();
 }
 function toggleFavorite(ref){
@@ -103,7 +111,7 @@ function tile(node,isOriginal,detail=false){
  n.title=node.kind==='protected'?node.name+' (elemento protetto)':node.name;
  if(node.kind==='folder'){n.setAttribute('aria-label','Apri cartella '+node.name);n.onclick=()=>openFolderDialog(node,isOriginal);}
  else if(clickable){n.dataset.pinnable='true';n.setAttribute('aria-label',(pinned.has(node.ref)?'Sblocca ':'Mantieni ')+node.name);n.setAttribute('aria-pressed',String(pinned.has(node.ref)));n.onclick=()=>togglePin(node.ref);if(pinned.has(node.ref))n.classList.add('pinned');}
- if(node.kind==='app'&&favorites.has(node.ref)&&!pinned.has(node.ref))n.classList.add('favorite');
+ if(node.kind==='app'&&(favorites.has(node.ref)||(!isOriginal&&proposal?.favorites?.includes(node.ref)))&&!pinned.has(node.ref))n.classList.add('favorite');
  if(busy&&clickable&&node.kind==='app')n.disabled=true;
  return n;
 }
@@ -165,7 +173,7 @@ function renderFolder(){
 function openFolderDialog(node,isOriginal){openFolder=node;folderOriginal=isOriginal;folderPage=0;renderFolder();if(!$('folder-dialog').open)$('folder-dialog').showModal();}
 $('close-folder').onclick=()=>$('folder-dialog').close();
 $('prev-folder').onclick=()=>{folderPage--;renderFolder();};$('next-folder').onclick=()=>{folderPage++;renderFolder();};
-function clearProposal(){changes.clear();$('verify-result').hidden=true;$('theme-nav').hidden=true;$('plan-warning').hidden=true;$('plan-warning').textContent='';for(const id of ['protected-review','classification-review']){$(id).hidden=true;$(id).open=false;}proposal=null;proposedPage=0;$('plan-count').textContent='Genera una nuova organizzazione';screen($('proposed-phone'),null,0,false);}
+function clearProposal(){lastAppliedExternal=null;$('external-state').textContent=externalValue()?'JSON presente: applicalo per generare una nuova anteprima.':'';changes.clear();$('verify-result').hidden=true;$('theme-nav').hidden=true;$('plan-warning').hidden=true;$('plan-warning').textContent='';for(const id of ['protected-review','classification-review']){$(id).hidden=true;$(id).open=false;}proposal=null;proposedPage=0;$('plan-count').textContent='Genera una nuova organizzazione';screen($('proposed-phone'),null,0,false);}
 function renderInventory(){
  const curr=$('current');curr.replaceChildren();curr.className='';if(!layout){curr.textContent='Nessun layout acquisito.';return;}
  const by=new Map();for(const a of layout.apps){if(!by.has(a.location))by.set(a.location,[]);by.get(a.location).push(a);}
@@ -176,7 +184,7 @@ function renderInventory(){
  const star=el('input');star.type='checkbox';star.dataset.dock=String(a.dock);star.checked=favorites.has(a.ref);star.disabled=a.dock||busy;star.setAttribute('aria-label','Accesso rapido '+a.name);star.onchange=()=>toggleFavorite(a.ref);const starLabel=el('label',undefined,'favorite-toggle');starLabel.title='Accesso rapido: '+a.name;starLabel.append(star,el('span','★'));row.append(pinLabel,starLabel);list.append(row);}section.append(list);curr.append(section);}
 }
 function load(data){
- assetGeneration++;assetInterrupted=false;layout=data;pinned=new Set();favorites=new Set();originalPage=0;$('external-text').value='';$('external-result').value='';$('inventory-search').value='';$('classification-search').value='';clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
+ assetGeneration++;assetInterrupted=false;layout=data;pinned=new Set();favorites=new Set();originalPage=0;resetExternal();$('inventory-search').value='';$('classification-search').value='';clearProposal();icons=new Map();attempted=new Set();reference=null;referenceRequested=false;removeScreenshots();$('asset-state').textContent='';
  $('memory-status').textContent=isReal()?'Leggo le preferenze locali…':'La demo e i file importati non modificano la memoria locale.';
  $('count').textContent=data.apps.length+' app · '+data.pages+' pagine · '+(isReal()?'iPhone USB':data.source);
  renderInventory();renderAll();status(data.source+' — '+data.protected.length+' elementi protetti. La Libreria app non è inclusa.');
@@ -212,7 +220,7 @@ $('apply-changes').onclick=()=>run('Aggiorno la proposta senza usare Ollama…',
  changes.clear();showPlan(data);$('classification-review').open=true;status('Correzioni applicate all’anteprima. Nessuna modifica all’iPhone.');await refreshMemory(false);
 });
 
-function showPlan(data){changes.clear();$('verify-result').hidden=true;proposal=data;favorites=new Set(data.favorites||[]);renderReview(data);renderInventory();proposedPage=data.visual.page_titles?.findIndex(t=>t!=='Widget · pagina mantenuta'&&t!=='Posizioni mantenute'&&t!=='Pagina mantenuta')??0;if(proposedPage<0)proposedPage=0;const warnings=[data.ai_warning,data.memory_warning].filter(Boolean);$('plan-warning').hidden=!warnings.length;$('plan-warning').textContent=warnings.join(' ');$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+(data.quick_count||0)+' rapide · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':data.mode==='external'?(data.designed?'Pagine AI progettate':'AI esterna · categorie'):'Offline');renderAll();status('Proposta pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
+function showPlan(data){changes.clear();$('verify-result').hidden=true;proposal=data;favorites=new Set(data.manual_favorites??(data.mode==='external'?[]:data.favorites||[]));if($('folder-dialog').open)$('folder-dialog').close();if($('overview-dialog').open)$('overview-dialog').close();openFolder=null;$('strategy').value=data.strategy;renderReview(data);renderInventory();proposedPage=data.visual.page_titles?.findIndex(t=>t!=='Widget · pagina mantenuta'&&t!=='Posizioni mantenute'&&t!=='Pagina mantenuta')??0;if(proposedPage<0)proposedPage=0;const warnings=[data.ai_warning,data.memory_warning].filter(Boolean);$('plan-warning').hidden=!warnings.length;$('plan-warning').textContent=warnings.join(' ');$('plan-count').textContent=data.folders.length+' cartelle · '+(data.direct||[]).length+' app singole · '+(data.quick_count||0)+' rapide · '+data.visual.pages.length+' pagine · '+(data.mode==='ollama'?'Ollama locale':data.mode==='external'?(data.designed?'Pagine AI progettate':'AI esterna · categorie'):'Offline');renderAll();status('Proposta '+data.revision+' pronta. Apri le cartelle o verifica le categorie. Gli elementi non identificati sono separati dalla griglia.');refreshAI();}
 function visit(node,ids){if(!node)return;if(node.kind==='app')ids.add(node.id);else if(node.kind==='folder')for(const page of node.pages)for(const child of page)visit(child,ids);}
 function priorityIDs(){const ids=new Set();for(const node of layout.visual.dock)visit(node,ids);for(const node of layout.visual.pages[originalPage]||[])visit(node,ids);return [...ids];}
 function visibleIDs(){
@@ -291,16 +299,45 @@ $('external-prompt').onclick=()=>run('Preparo il prompt da copiare…',async()=>
  const data=await call('external-prompt',{fingerprint:layout.fingerprint,pinned:[...pinned],favorites:[...favorites],preference:$('preference').value});
  $('external-text').value=data.prompt;$('external-text').focus();$('external-text').select();status('Prompt pronto: copialo in ChatGPT o Claude, poi incolla il JSON.');
 });
-$('plan').onclick=()=>run($('mode').value==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':'Genero la proposta...',async()=>{
+async function generatePlan(){
+ clearTimeout(externalTimer);externalTimer=null;
  const mode=$('mode').value;
- let external=null;
- if(mode==='external'){
-   try{external=JSON.parse($('external-result').value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));}
-   catch(e){throw Error('Incolla una risposta JSON valida.');}
- }
- const data=await call('plan',{fingerprint:layout.fingerprint,pinned:[...pinned],favorites:[...favorites],remember_favorites:$('remember-favorites').checked&&isReal(),mode,model:$('local-model').value,strategy:$('strategy').value,preference:$('preference').value,external});
- showPlan(data);await refreshMemory(false);
-});
+ const raw=mode==='external'?externalValue():null;
+ await run(mode==='ollama'?'Ollama sta classificando localmente. Può richiedere alcuni minuti.':mode==='external'?'Importo la nuova proposta JSON…':'Genero la proposta...',async()=>{
+   let external=null;
+   if(mode==='external'){
+     $('external-state').textContent='Importazione in corso…';
+     try{external=JSON.parse(raw);}
+     catch(e){$('external-state').textContent='JSON non valido. La proposta precedente non è stata modificata.';throw Error('Incolla una risposta JSON valida.');}
+   }
+   let data;
+   try{
+     data=await call('plan',{fingerprint:layout.fingerprint,pinned:[...pinned],favorites:[...favorites],remember_favorites:$('remember-favorites').checked&&isReal(),mode,model:$('local-model').value,strategy:$('strategy').value,preference:$('preference').value,external});
+   }catch(e){
+     if(mode==='external')$('external-state').textContent='Non applicato: '+e.message+' La proposta precedente resta visibile.';
+     throw e;
+   }
+   showPlan(data);
+   if(mode==='external'){
+     lastAppliedExternal=raw;
+     $('external-state').textContent='✓ Proposta '+data.revision+' applicata all’anteprima.';
+   }
+   await refreshMemory(false);
+ });
+}
+$('plan').onclick=generatePlan;
+$('external-apply').onclick=generatePlan;
+$('external-result').oninput=()=>{
+ clearTimeout(externalTimer);externalTimer=null;controls();
+ const raw=externalValue();
+ if(!raw){$('external-state').textContent='Incolla una proposta JSON.';return;}
+ if(raw===lastAppliedExternal){$('external-state').textContent='Questa proposta è già applicata.';return;}
+ try{JSON.parse(raw);}catch(e){$('external-state').textContent='JSON incompleto o non valido.';return;}
+ $('external-state').textContent='Nuova proposta pronta per l’importazione…';
+ externalTimer=setTimeout(()=>{
+   if(!busy&&layout&&$('mode').value==='external'&&externalValue()===raw&&raw!==lastAppliedExternal)generatePlan();
+ },450);
+};
 $('strategy').onchange=()=>{clearProposal();renderAll();};
 $('mode').onchange=()=>{clearProposal();renderAll();refreshAI();};$('local-model').onchange=()=>{clearProposal();renderAll();refreshAI();};$('preference').oninput=()=>{clearProposal();renderAll();};
 $('snapshot').onclick=()=>run('Esporto il layout originale...',async()=>{const data=await call('snapshot',{fingerprint:layout.fingerprint});download('homepilot-original.plist',Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0)),'application/octet-stream');status('Snapshot originale esportato. Non è ancora un backup ripristinabile sul dispositivo.');});
