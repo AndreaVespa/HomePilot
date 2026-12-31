@@ -12,7 +12,6 @@ from homepilot.layout import parse_layout
 from homepilot.sample import icon,DEMO
 from homepilot.planner import build_plan,THEMES,external_prompt,validate_external,ollama_assign,ai_status
 from homepilot.visual import move_preview
-from homepilot.mirror import MirrorSession
 from homepilot.verification import verify_plan
 from homepilot import __main__ as server
 from test_visual import nodes
@@ -72,70 +71,6 @@ class LayoutV07(unittest.TestCase):
         changed=parse_layout([[],[icon("A","demo.a")],[icon("B","demo.b"),icon("A","demo.a")]])
         result=verify_plan(plan,changed)
         self.assertFalse(result["match"]);self.assertEqual(result["matched"],1)
-
-class MirrorApiTest(unittest.TestCase):
-    def setUp(self):
-        self.requests=[];self.fail_input=False
-        owner=self
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self,*args):pass
-            def handle_request(self):
-                length=int(self.headers.get("Content-Length",0))
-                body=json.loads(self.rfile.read(length)) if length else None
-                owner.requests.append((self.path,body,self.headers.get("X-API-Key"),self.headers.get("X-Control-Session")))
-                if self.headers.get("X-API-Key")!="local-key":self.send_error(401);return
-                status=200;data={};png=False
-                if self.path.endswith("/devices"):data={"devices":[{"id":"usb:1","name":"Test phone","connection":"usb"}]}
-                elif self.path.endswith("/screenshot"):
-                    data=b"\x89PNG\r\n\x1a\n"+struct.pack(">I",13)+b"IHDR"+struct.pack(">II",100,200);png=True
-                elif self.path.endswith("/status"):data={"geometry":{"version":9,"width":100,"height":200}}
-                elif self.path.endswith("/acquire"):data={"sessionToken":"lease"}
-                elif "/input/" in self.path:status=409 if owner.fail_input else 202
-                elif self.path.endswith("/release"):status=204
-                else:status=404
-                content=data if png else json.dumps(data).encode()
-                self.send_response(status)
-                self.send_header("Content-Type","image/png" if png else "application/json")
-                if png:self.send_header("X-Screenshot-Geometry-Version","9")
-                self.send_header("Content-Length",str(len(content)));self.end_headers()
-                if status!=204:self.wfile.write(content)
-            do_GET=handle_request
-            do_POST=handle_request
-        self.http=ThreadingHTTPServer(("127.0.0.1",0),Handler)
-        self.t=threading.Thread(target=self.http.serve_forever,daemon=True);self.t.start()
-        self.mirror=MirrorSession()
-    def tearDown(self):
-        self.http.shutdown();self.http.server_close();self.t.join()
-    def connect(self):
-        data=self.mirror.connect(self.http.server_port,"local-key")
-        self.assertNotIn("local-key",json.dumps(data))
-        self.mirror.select("usb:1")
-        return self.mirror.frame()
-    def test_frame_and_confirmed_drag_releases_lease(self):
-        frame=self.connect()
-        self.assertEqual((frame["width"],frame["height"]),(100,200))
-        data={"frame":frame["token"],"kind":"drag","x":10,"y":20,"x2":80,"y2":180,"confirm":True}
-        self.assertTrue(self.mirror.gesture(data)["dispatched"])
-        tap=next(r for r in self.requests if "/input/" in r[0])
-        self.assertTrue(tap[0].endswith("/touch-path"))
-        self.assertEqual(tap[1]["geometryVersion"],9)
-        self.assertEqual(tap[3],"lease")
-        self.assertTrue(self.requests[-1][0].endswith("/release"))
-        with self.assertRaises(ValueError):self.mirror.gesture(data)
-        self.assertEqual(sum("/input/" in r[0] for r in self.requests),1)
-    def test_unconfirmed_and_out_of_bounds_never_dispatch(self):
-        frame=self.connect()
-        body={"frame":frame["token"],"kind":"tap","x":100,"y":20,"confirm":True}
-        with self.assertRaises(ValueError):self.mirror.gesture(body)
-        with self.assertRaises(ValueError):self.mirror.gesture({**body,"x":10,"confirm":False})
-        self.assertFalse(any("/input/" in r[0] for r in self.requests))
-    def test_failed_dispatch_releases_and_is_not_retried(self):
-        frame=self.connect();self.fail_input=True
-        body={"frame":frame["token"],"kind":"tap","x":10,"y":20,"confirm":True}
-        with self.assertRaises(RuntimeError):self.mirror.gesture(body)
-        self.assertTrue(self.requests[-1][0].endswith("/release"))
-        with self.assertRaises(ValueError):self.mirror.gesture(body)
-        self.assertEqual(sum("/input/" in r[0] for r in self.requests),1)
 
 class IntegrationV07(unittest.TestCase):
     @classmethod

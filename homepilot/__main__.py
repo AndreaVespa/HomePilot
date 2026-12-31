@@ -7,7 +7,6 @@ from .discovery import discover
 from .layout import parse_layout
 from .planner import build_plan, ollama_assign, ai_status, test_local_ai, external_prompt, validate_external, check_model, exported_design
 from .preferences import Preferences, empty, valid_id
-from .mirror import MirrorSession
 from .verification import verify_plan
 from .sample import DEMO
 from .visual import move_preview
@@ -26,7 +25,6 @@ applying=False
 backups=BackupStore()
 MAX_ICON_CACHE = 24 * 1024 * 1024
 preferences=Preferences()
-mirror=MirrorSession()
 
 def capture(raw, source, serial=None):
     layout = parse_layout(raw)
@@ -122,14 +120,6 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/discover": result=asyncio.run(discover())
             elif self.path=="/api/ai-status": result=ai_status(body.get("model","qwen3:4b"))
             elif self.path=="/api/ai-test": result=test_local_ai(body.get("model","qwen3:4b"))
-            elif self.path=="/api/mirror-connect": result=mirror.connect(body.get("port"),body.get("key"))
-            elif self.path=="/api/mirror-select": result=mirror.select(body.get("id"))
-            elif self.path=="/api/mirror-frame": result=mirror.frame()
-            elif self.path=="/api/mirror-gesture":
-                with state_lock:
-                    if applying: raise ValueError("Applicazione USB in corso.")
-                result=mirror.gesture(body)
-            elif self.path=="/api/mirror-disconnect": result=mirror.disconnect()
             elif self.path=="/api/memory":
                 with state_lock: result=memory_summary(state)
             elif self.path=="/api/memory-reset":
