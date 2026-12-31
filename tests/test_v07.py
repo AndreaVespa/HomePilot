@@ -27,7 +27,7 @@ class LayoutV07(unittest.TestCase):
         self.assertEqual(Counter(n["ref"] for n in nodes(plan["visual"]) if n["kind"]=="app"),
                          Counter(a["ref"] for a in layout["apps"]))
         titles=plan["visual"]["page_titles"]
-        self.assertTrue(titles[0].startswith("Quotidiano"))
+        self.assertTrue(titles[0].startswith("Everyday"))
         self.assertEqual(plan["visual"]["pages"][0][0]["ref"],"1.0")
         for title,page in zip(titles,plan["visual"]["pages"]):
             self.assertLessEqual(sum(n is not None for n in page),16)
@@ -39,7 +39,7 @@ class LayoutV07(unittest.TestCase):
                     self.assertTrue(all(assignments[a["ref"]] in cats_for_theme for p in node["pages"] for a in p))
                 else:self.assertIn(assignments[node["ref"]],cats_for_theme)
     def test_recognized_widget_page_preserved(self):
-        raw=[[],[icon("Amazon","demo.amazon"),{"elementType":"widget","widgetIdentifier":"example.weather","gridSize":"medium","displayName":"Meteo"}],
+        raw=[[],[icon("Amazon","demo.amazon"),{"elementType":"widget","widgetIdentifier":"example.weather","gridSize":"medium","displayName":"Weather"}],
              [icon("Instagram","demo.instagram"),icon("Steam","demo.steam")]]
         layout=parse_layout(raw)
         widget=layout["visual"]["pages"][0][1]
@@ -52,11 +52,11 @@ class LayoutV07(unittest.TestCase):
 
     def test_external_prompt_omits_bundle_and_validates_revision(self):
         layout=parse_layout([[],[icon("Mystery","private.bundle"),icon("Gemini","private.gemini")]])
-        prompt=external_prompt(layout,[],{},"session","ordina per funzione")
+        prompt=external_prompt(layout,[],{},"session","sort by function")
         self.assertNotIn("private.bundle",prompt)
-        rows={"capture":"session","assignments":{"1.0":"Lavoro","1.1":"Giochi"},"favorites":["1.0"]}
+        rows={"capture":"session","assignments":{"1.0":"Work","1.1":"Games"},"favorites":["1.0"]}
         result,favs=validate_external(layout,[],{},"session",rows)
-        self.assertEqual(result,{"1.0":"Lavoro","1.1":"AI"})
+        self.assertEqual(result,{"1.0":"Work","1.1":"AI"})
         self.assertEqual(favs,["1.0"])
         for bad in [{**rows,"capture":"other"},{**rows,"assignments":{"1.0":"Media"}},{**rows,"favorites":["9.9"]}]:
             with self.assertRaises(ValueError): validate_external(layout,[],{},"session",bad)
@@ -90,7 +90,7 @@ class IntegrationV07(unittest.TestCase):
         key={"fingerprint":capture["fingerprint"],"capture_id":capture["capture_id"]}
         prompt=self.request("external-prompt",key)
         self.assertIn(capture["capture_id"],prompt["prompt"])
-        payload={"capture":capture["capture_id"],"assignments":{a["ref"]:"Altro" for a in capture["apps"] if not a["dock"]},"favorites":[]}
+        payload={"capture":capture["capture_id"],"assignments":{a["ref"]:"Other" for a in capture["apps"] if not a["dock"]},"favorites":[]}
         plan=self.request("plan",{**key,"mode":"external","strategy":"thematic","external":payload})
         self.assertEqual(plan["mode"],"external")
         self.assertEqual(plan["app_count"],len(capture["apps"]))

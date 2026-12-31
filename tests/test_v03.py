@@ -14,7 +14,7 @@ class V03Test(unittest.TestCase):
         raw[1].append({"displayIdentifier":uuid,"iconType":"custom"})
         layout=parse_layout(raw)
         self.assertNotIn(uuid,[a["id"] for a in layout["apps"]])
-        self.assertEqual(layout["protected"][-1]["name"],"Elemento protetto")
+        self.assertEqual(layout["protected"][-1]["name"],"Protected item")
     def test_uuid_with_real_bundle_and_name(self):
         raw=[[],[{"displayIdentifier":"F686281D-6590-4D05-B622-7EFD9F6A87B1","bundleIdentifier":"test.example","displayName":"Example"}]]
         layout=parse_layout(raw)

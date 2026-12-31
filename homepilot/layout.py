@@ -19,16 +19,16 @@ UUID=re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",re.I)
 
 def parse_layout(raw):
     if not isinstance(raw, list) or not raw or any(not isinstance(page, list) for page in raw):
-        raise ValueError("Formato SpringBoard sconosciuto: atteso [dock, pagina 1, …].")
+        raise ValueError("Unknown layout format: expected [dock, page 1, …].")
     apps, protected = [], []
     def walk(items, location, is_dock, path, inside_folder=False):
         for i, item in enumerate(items):
             pos = path + [i]
             ref = ".".join(map(str,pos))
             if not isinstance(item, dict):
-                protected.append({"name": "Slot / elemento non interpretato", "location": location, "ref": ref})
+                protected.append({"name": "Unknown item", "location": location, "ref": ref})
                 continue
-            name = str(item.get("displayName") or item.get("displayIdentifier") or item.get("bundleIdentifier") or "Elemento speciale")
+            name = str(item.get("displayName") or item.get("displayIdentifier") or item.get("bundleIdentifier") or "Special item")
             if item.get("listType") == "folder" and not is_dock and not inside_folder and isinstance(item.get("iconLists"), list) and all(isinstance(p,list) for p in item["iconLists"]):
                 for j, fp in enumerate(item["iconLists"]):
                     walk(fp, f"{location} / {name} · {j+1}", False, pos+[j], True)
@@ -46,7 +46,7 @@ def parse_layout(raw):
                 apps.append({"ref": ref,"id": identifier,"name": name if not UUID.fullmatch(name) else identifier,"location":location,"dock":is_dock})
             else:
                 # UUIDs alone do not describe an actionable app. Preserve the entry without a cryptic label.
-                special_name="Elemento protetto" if UUID.fullmatch(name) else name
+                special_name="Protected item" if UUID.fullmatch(name) else name
                 if item.get("widgetIdentifier") or kind in ("widget","widgetStack") or item.get("elementType") in ("widget","widgetStack"):
                     special_name=str(item.get("displayName") or "Widget")
                 entry={"name":special_name,"location":location,"ref":ref}
@@ -54,7 +54,7 @@ def parse_layout(raw):
                 if widget and not is_dock and not inside_folder: entry["widget"]=widget
                 protected.append(entry)
     for i, page in enumerate(raw):
-        walk(page, "Dock" if i == 0 else f"Pagina {i}", i == 0, [i])
+        walk(page, "Dock" if i == 0 else f"Page {i}", i == 0, [i])
     # Repeated bundle IDs cannot safely be treated as unique installed apps; keep every occurrence identifiable.
     counts = Counter(app["id"] for app in apps)
     for app in apps:

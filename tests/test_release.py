@@ -20,7 +20,7 @@ class ReleaseTest(unittest.TestCase):
         parser.feed(html)
         self.assertEqual(len(parser.ids), len(set(parser.ids)))
         self.assertFalse(set(re.findall(r"\$\('([^']+)'\)", js)) - set(parser.ids))
-        self.assertIn('Developer Mode, solo se necessario', html)
+        self.assertIn('Developer Mode, only if needed', html)
         self.assertIn('setup-dialog', parser.ids)
         self.assertNotIn('mirror-connect', html + js)
 

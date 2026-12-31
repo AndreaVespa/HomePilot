@@ -14,10 +14,10 @@ def make_visual(raw, apps, protected):
             special=protected_by_ref[ref]
             return {"kind":"protected","ref":ref,"name":special["name"],**({"widget":special["widget"]} if "widget" in special else {})}
         if isinstance(item,dict) and item.get("listType")=="folder":
-            return {"kind":"folder","ref":ref,"name":str(item.get("displayName") or "Cartella"),
+            return {"kind":"folder","ref":ref,"name":str(item.get("displayName") or "Folder"),
                     "pages":[[node(child,path+[i,j]) for j,child in enumerate(page)]
                              for i,page in enumerate(item["iconLists"])]}
-        return {"kind":"protected","ref":ref,"name":"Elemento non interpretato"}
+        return {"kind":"protected","ref":ref,"name":"Unknown item"}
     return {"dock":[node(item,[0,i]) for i,item in enumerate(raw[0])],
             "pages":[[node(item,[p,i]) for i,item in enumerate(page)] for p,page in enumerate(raw[1:],1)],
             "columns":4,"capacity":max([24]+[len(page) for page in raw[1:]])}
@@ -87,17 +87,17 @@ def move_preview(plan, page_index, source_index, target_index):
     """Swap two slots on a single simulated page, never move anchored content."""
     indices=(page_index,source_index,target_index)
     if any(type(x) is not int or x<0 for x in indices):
-        raise ValueError("Posizione non valida.")
+        raise ValueError("Invalid position.")
     pages=plan["visual"]["pages"]
     if page_index>=len(pages) or max(source_index,target_index)>=len(pages[page_index]):
-        raise ValueError("Posizione fuori dalla pagina.")
-    if page_index in plan["visual"].get("widget_pages",[]): raise ValueError("Pagina widget mantenuta.")
+        raise ValueError("That position is outside the page.")
+    if page_index in plan["visual"].get("widget_pages",[]): raise ValueError("Pages with widgets are kept as they are.")
     page=pages[page_index]
     movable={a["ref"] for a in plan["direct"]}
     movable.update(f"suggested-{i}" for i in range(len(plan["folders"])))
     source,target=page[source_index],page[target_index]
     if not source or source["ref"] not in movable or (target and target["ref"] not in movable):
-        raise ValueError("Gli elementi ancorati non possono essere spostati.")
+        raise ValueError("Items kept in place can't be moved.")
     revised=deepcopy(plan)
     slots=revised["visual"]["pages"][page_index]
     slots[source_index],slots[target_index]=slots[target_index],slots[source_index]
@@ -108,7 +108,7 @@ def make_themed_visual(visual, folders, retained, direct, themes, priority_refs)
     result=make_proposal_visual(visual,[],retained,[])
     capacity=result["capacity"]
     pages=result["pages"]
-    names=["Widget · pagina mantenuta" if i in result["widget_pages"] else "Posizioni mantenute" if any(p) else "" for i,p in enumerate(pages)]
+    names=["Widgets · kept as is" if i in result["widget_pages"] else "Kept in place" if any(p) else "" for i,p in enumerate(pages)]
     by_ref={a["ref"]:{"kind":"app","name":a["name"],"id":a["id"],"ref":a["ref"]} for a in direct}
     folder_nodes={}
     for i,folder in enumerate(folders):
@@ -129,9 +129,9 @@ def make_themed_visual(visual, folders, retained, direct, themes, priority_refs)
     for index,(title,refs,folder_indices) in enumerate(themes):
         # Keep category groups adjacent in the page; no mystery catch-all.
         nodes=[by_ref[ref] for ref in refs]+[folder_nodes[i] for i in folder_indices]
-        if index==0 and quick: nodes=quick+nodes;title="Quotidiano · rapide"
+        if index==0 and quick: nodes=quick+nodes;title="Everyday · favorites"
         add(title,nodes)
-    result["page_titles"]=[name or "Pagina mantenuta" for name in names]
+    result["page_titles"]=[name or "Kept page" for name in names]
     return result
 
 def make_designed_visual(visual,retained,designed):
@@ -139,15 +139,15 @@ def make_designed_visual(visual,retained,designed):
     result=make_proposal_visual(visual,[],retained,[])
     capacity=result["capacity"]
     pages=result["pages"]
-    titles=["Widget · pagina mantenuta" if i in result["widget_pages"] else "Posizioni mantenute" if any(p) else "" for i,p in enumerate(pages)]
+    titles=["Widgets · kept as is" if i in result["widget_pages"] else "Kept in place" if any(p) else "" for i,p in enumerate(pages)]
     for title,nodes in designed:
         if len(nodes)>capacity:
-            raise ValueError("La pagina progettata supera la capacità della Home.")
+            raise ValueError("The designed page has more apps than fit on a page.")
         cells=nodes+[None]*(capacity-len(nodes))
         index=next((i for i,p in enumerate(pages) if not any(p)),len(pages))
         if index==len(pages):
             pages.append(cells);titles.append(title)
         else:
             pages[index]=cells;titles[index]=title
-    result["page_titles"]=[name or "Pagina mantenuta" for name in titles]
+    result["page_titles"]=[name or "Kept page" for name in titles]
     return result

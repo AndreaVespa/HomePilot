@@ -56,7 +56,7 @@ class PriorityTest(unittest.TestCase):
             assignments=ollama_assign(layout,[],learned=learned)
         plan=build_plan(layout,[],assignments,learned=learned)
         self.assertEqual([r["category"] for r in plan["classification"]],["Media","Fitness"])
-        self.assertEqual([r["source"] for r in plan["classification"]],["Memoria","Memoria"])
+        self.assertEqual([r["source"] for r in plan["classification"]],["Remembered","Remembered"])
 
 class MemoryHttpTest(unittest.TestCase):
     @classmethod
@@ -79,7 +79,7 @@ class MemoryHttpTest(unittest.TestCase):
             plan=self.request("plan",{**key,"mode":"offline","favorites":["1.1"],"remember_favorites":True})
             self.assertEqual(plan["quick_count"],1)
             revised=self.request("revise",{**key,"revision":plan["revision"],"changes":{"1.2":"Fitness"},"remember":True})
-            self.assertEqual(next(r for r in revised["classification"] if r["ref"]=="1.2")["source"],"Manuale")
+            self.assertEqual(next(r for r in revised["classification"] if r["ref"]=="1.2")["source"],"Manual")
             # Reacquire: only stable bundle IDs matter, not original session references.
             second=self.request("usb")
             mem=self.request("memory")
@@ -87,9 +87,9 @@ class MemoryHttpTest(unittest.TestCase):
             self.assertEqual(mem["category_count"],1)
             generated=self.request("plan",{**self.key(second),"mode":"offline","favorites":mem["favorites"]})
             row=next(r for r in generated["classification"] if r["ref"]=="1.2")
-            self.assertEqual((row["category"],row["source"]),("Fitness","Memoria"))
+            self.assertEqual((row["category"],row["source"]),("Fitness","Remembered"))
             demo=self.request("demo");dp=self.request("plan",{**self.key(demo),"mode":"offline","remember_favorites":True})
-            self.request("revise",{**self.key(demo),"revision":dp["revision"],"changes":{"1.2":"Lavoro"},"remember":True})
+            self.request("revise",{**self.key(demo),"revision":dp["revision"],"changes":{"1.2":"Work"},"remember":True})
             self.assertFalse(self.request("memory")["enabled"])
             with self.assertRaises(urllib.error.HTTPError): self.request("memory-reset",{"confirm":True})
             last=self.request("usb")

@@ -1,6 +1,6 @@
 """Private loopback web UI, no external scripts or network server exposure."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import asyncio, base64, json, plistlib, secrets, threading, webbrowser, os, subprocess, sys, argparse, socket
+import asyncio, base64, json, plistlib, secrets, threading, webbrowser, os, subprocess, sys, argparse, socket, time
 from pathlib import Path
 from .device import read_usb, read_visual_assets
 from .discovery import discover
@@ -23,13 +23,15 @@ device_lock = threading.Lock()
 state = {}
 applying=False
 backups=BackupStore()
+FROZEN = bool(getattr(sys,"frozen",False))
+last_seen = time.monotonic()
 MAX_ICON_CACHE = 24 * 1024 * 1024
 preferences=Preferences()
 
 def capture(raw, source, serial=None):
     layout = parse_layout(raw)
     with state_lock:
-        if applying: raise ValueError("Applicazione in corso; attendi il risultato.")
+        if applying: raise ValueError("A layout is being applied. Wait for the result.")
         state.clear()
         state.update(layout=layout,raw=raw,source=source,serial=serial,
                      capture_id=secrets.token_urlsafe(16),icons={},reference=None,
@@ -41,7 +43,7 @@ def public_capture(current):
 
 def require_current(current):
     if state.get("capture_id")!=current["capture_id"]:
-        raise ValueError("Acquisizione cambiata. Rileggi la Home.")
+        raise ValueError("The loaded layout has changed. Read the Home Screen again.")
 
 def memory_for(current):
     if not current or not current["source"].startswith("iPhone USB"):
@@ -67,9 +69,9 @@ def category_updates(layout, changes):
 def store_plan(current, plan, pinned, preference, expected_revision=None, save=None):
     with state_lock:
         require_current(current)
-        if applying: raise ValueError("Applicazione in corso; attendi il risultato.")
+        if applying: raise ValueError("A layout is being applied. Wait for the result.")
         if expected_revision is not None and state["revision"]!=expected_revision:
-            raise ValueError("La proposta è cambiata. Aggiorna la pagina.")
+            raise ValueError("The proposal has changed. Reload the window.")
         if save is not None:
             try: save()
             except (RuntimeError,ValueError) as exc: plan["memory_warning"]=str(exc)
@@ -96,11 +98,13 @@ class Handler(BaseHTTPRequestHandler):
     def host_ok(self):
         return self.headers.get("Host")==f"127.0.0.1:{self.server.server_port}"
     def do_GET(self):
+        global last_seen
         if not self.host_ok():
             self.send_error(403); return
+        last_seen=time.monotonic()
         if self.path=="/health":
             self.respond({"app":APP_ID,"ok":True,"version":__version__,"instance":INSTANCE}); return
-        routes={"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8")}
+        routes={"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/icon.png":("icon.png","image/png")}
         if self.path not in routes:
             self.send_error(404); return
         filename,mime=routes[self.path]
@@ -110,13 +114,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         global applying
         if not self.host_ok() or not secrets.compare_digest(self.headers.get("X-HomePilot-Token",""),TOKEN) or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
-            self.respond({"error":"Richiesta non autorizzata."},403); return
+            self.respond({"error":"Request not authorized."},403); return
         try:
             length=int(self.headers.get("Content-Length",0))
-            if not 0<length<=MAX_BODY: raise ValueError("Dimensione richiesta non valida.")
+            if not 0<length<=MAX_BODY: raise ValueError("Invalid request size.")
             body=json.loads(self.rfile.read(length))
-            if not isinstance(body,dict): raise ValueError("Richiesta non valida.")
-            if self.path=="/api/demo": result=capture(DEMO,"DEMO · dati simulati")
+            if not isinstance(body,dict): raise ValueError("Invalid request.")
+            if self.path=="/api/demo": result=capture(DEMO,"DEMO · sample data")
             elif self.path=="/api/discover": result=asyncio.run(discover())
             elif self.path=="/api/ai-status": result=ai_status(body.get("model","qwen3:4b"))
             elif self.path=="/api/ai-test": result=test_local_ai(body.get("model","qwen3:4b"))
@@ -124,11 +128,11 @@ class Handler(BaseHTTPRequestHandler):
                 with state_lock: result=memory_summary(state)
             elif self.path=="/api/memory-reset":
                 if body.get("confirm") is not True:
-                    raise ValueError("Conferma necessaria.")
+                    raise ValueError("Confirmation required.")
                 with state_lock:
                     if not state or not state["source"].startswith("iPhone USB"):
-                        raise ValueError("Acquisisci un iPhone reale per gestire la memoria.")
-                    if applying: raise ValueError("Applicazione in corso.")
+                        raise ValueError("Read a real iPhone to manage saved data.")
+                    if applying: raise ValueError("A layout is being applied.")
                     preferences.reset()
                     state["plan"]=None
                     state["revision"]+=1
@@ -140,25 +144,25 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/usb":
                 with device_lock:
                     raw,serial=asyncio.run(read_usb(return_serial=True))
-                    result=capture(raw,"iPhone USB · lettura reale",serial)
+                    result=capture(raw,"iPhone USB",serial)
             elif self.path=="/api/import":
                 data=base64.b64decode(body["data"],validate=True)
                 raw=plistlib.loads(data) if not data.lstrip().startswith(b"[") else json.loads(data)
-                result=capture(raw,"File importato")
+                result=capture(raw,"Imported file")
             elif self.path in ("/api/apply","/api/restore-layout"):
                 restore=self.path=="/api/restore-layout"
-                if body.get("confirm") is not True:raise ValueError("Conferma esplicitamente l'operazione sul tuo iPhone.")
+                if body.get("confirm") is not True:raise ValueError("Confirm the change to your iPhone first.")
                 with state_lock:
-                    if applying:raise ValueError("Un'applicazione è già in corso.")
+                    if applying:raise ValueError("A layout is already being applied.")
                     current=dict(state)
                     if not current or not current["serial"] or not current["source"].startswith("iPhone USB"):
-                        raise ValueError("Acquisisci un iPhone reale via USB.")
+                        raise ValueError("Read a real iPhone over USB first.")
                     if body.get("capture_id")!=current["capture_id"] or body.get("fingerprint")!=current["layout"]["fingerprint"]:
-                        raise ValueError("Acquisizione cambiata. Rileggi l'iPhone.")
+                        raise ValueError("The loaded layout has changed. Read the iPhone again.")
                     if not restore and (not current["plan"] or body.get("revision")!=current["revision"]):
-                        raise ValueError("Genera la proposta corrente prima di applicare.")
+                        raise ValueError("Create a proposal before applying.")
                     if not restore and current.get("apply_result"):
-                        raise ValueError("Questa acquisizione è già stata usata per una scrittura. Rileggi l'iPhone per una nuova operazione.")
+                        raise ValueError("This layout was already applied. Read the iPhone again to make another change.")
                     applying=True
                 try:
                     with device_lock:
@@ -171,35 +175,35 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path in ("/api/plan","/api/revise","/api/move","/api/snapshot","/api/assets","/api/external-prompt","/api/verify"):
                 with state_lock: current=dict(state)
                 if not current or body.get("fingerprint")!=current["layout"]["fingerprint"]:
-                    raise ValueError("Layout cambiato. Acquisiscilo di nuovo.")
+                    raise ValueError("The layout has changed. Read it again.")
                 if (body.get("capture_id") is not None or current["serial"] is not None) and body.get("capture_id")!=current["capture_id"]:
-                    raise ValueError("Acquisizione non più corrente. Aggiorna la pagina.")
+                    raise ValueError("This layout is out of date. Reload the window.")
                 if self.path=="/api/external-prompt":
                     pinned=body.get("pinned",[])
                     build_plan(current["layout"],pinned,favorites=body.get("favorites",[]))
                     memory,_=memory_for(current)
                     preference=body.get("preference","")
-                    if not isinstance(preference,str): raise ValueError("Preferenza non valida.")
+                    if not isinstance(preference,str): raise ValueError("Invalid request text.")
                     result={"prompt":external_prompt(current["layout"],pinned,memory["categories"],current["capture_id"],preference,body.get("favorites",[]))}
                 elif self.path=="/api/verify":
                     if not current["serial"] or not current["plan"]:
-                        raise ValueError("Acquisisci lo stesso iPhone USB e genera una proposta.")
+                        raise ValueError("Read the same iPhone and create a proposal first.")
                     if body.get("revision")!=current["revision"]:
-                        raise ValueError("Proposta cambiata. Aggiorna la pagina.")
+                        raise ValueError("The proposal has changed. Reload the window.")
                     with device_lock:
                         raw=asyncio.run(read_usb(serial=current["serial"]))
                     with state_lock:
                         require_current(current)
-                        if state["revision"]!=current["revision"]: raise ValueError("Proposta cambiata.")
+                        if state["revision"]!=current["revision"]: raise ValueError("The proposal has changed.")
                     result=verify_plan(current["plan"],parse_layout(raw))
                 elif self.path=="/api/assets":
                     if not current["source"].startswith("iPhone USB"):
-                        raise ValueError("Le immagini reali richiedono un layout acquisito da iPhone.")
+                        raise ValueError("Real icons need a layout read from an iPhone.")
                     ids=body.get("ids",[])
                     if not isinstance(ids,list) or len(ids)>24 or any(not isinstance(i,str) for i in ids):
-                        raise ValueError("Elenco icone non valido.")
+                        raise ValueError("Invalid icon list.")
                     if not set(ids)<={a["id"] for a in current["layout"]["apps"]}:
-                        raise ValueError("Icone non presenti nel layout.")
+                        raise ValueError("These icons are not in the layout.")
                     with device_lock:
                         with state_lock:
                             require_current(current)
@@ -224,21 +228,21 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path=="/api/move":
                     plan=current["plan"]
                     if not plan or body.get("revision")!=current["revision"]:
-                        raise ValueError("La proposta è cambiata. Aggiorna la pagina.")
+                        raise ValueError("The proposal has changed. Reload the window.")
                     result=move_preview(plan,body.get("page"),body.get("from"),body.get("to"))
                     result=store_plan(current,result,current["pinned"],current["preference"],current["revision"])
                 elif self.path=="/api/revise":
                     plan=current["plan"]
                     if not plan or body.get("revision")!=current["revision"]:
-                        raise ValueError("Genera o aggiorna la proposta prima di modificarla.")
+                        raise ValueError("Create the proposal before changing it.")
                     changes=body.get("changes")
                     if not isinstance(changes,dict) or not changes:
-                        raise ValueError("Nessuna modifica valida.")
+                        raise ValueError("No valid changes.")
                     assignments={a["ref"]:a["category"] for a in plan["classification"]}
                     if not set(changes)<=set(assignments):
-                        raise ValueError("Non puoi riclassificare app bloccate o sconosciute.")
+                        raise ValueError("You can't change the category of fixed or unknown apps.")
                     assignments.update(changes)
-                    manual={a["ref"] for a in plan["classification"] if a["source"]=="Manuale"} | set(changes)
+                    manual={a["ref"] for a in plan["classification"] if a["source"]=="Manual"} | set(changes)
                     memory,warning=memory_for(current)
                     result=build_plan(current["layout"],current["pinned"],assignments,plan["strategy"],manual,
                                       favorites=plan.get("favorites",[]),learned=memory["categories"],external=plan["mode"]=="external")
@@ -252,9 +256,9 @@ class Handler(BaseHTTPRequestHandler):
                         updates=category_updates(current["layout"],changes)
                         if updates: save=lambda:preferences.update(categories=updates)
                         if len(updates)<len({a["id"] for a in current["layout"]["apps"] if a["ref"] in changes}):
-                            result["memory_warning"]="Alcune correzioni contrastanti o prive di bundle ID valido non sono state memorizzate."
+                            result["memory_warning"]="Some corrections could not be remembered."
                     if warning: result["memory_warning"]=warning
-                    if plan.get("designed"): result["ai_warning"]="Categorie modificate: rigenera il prompt per progettare di nuovo le pagine AI; è mostrata la disposizione tematica automatica."
+                    if plan.get("designed"): result["ai_warning"]="Categories changed, so the pages designed by the AI were replaced with the automatic layout. Create a new prompt to have them designed again."
                     result=store_plan(current,result,current["pinned"],current["preference"],current["revision"],save)
                 else:
                     pinned=body.get("pinned",[])
@@ -264,9 +268,9 @@ class Handler(BaseHTTPRequestHandler):
                     build_plan(current["layout"],pinned,favorites=favorites,strategy=strategy)
                     manual_favorites=list(dict.fromkeys(favorites))
                     mode=body.get("mode")
-                    if mode not in ("offline","ollama","external"): raise ValueError("Metodo sconosciuto.")
+                    if mode not in ("offline","ollama","external"): raise ValueError("Unknown method.")
                     preference=body.get("preference","")
-                    if not isinstance(preference,str): raise ValueError("Preferenza non valida.")
+                    if not isinstance(preference,str): raise ValueError("Invalid request text.")
                     memory,warning=memory_for(current)
                     assignments=None
                     designed_pages=None
@@ -278,7 +282,7 @@ class Handler(BaseHTTPRequestHandler):
                             assignments=ollama_assign(current["layout"],pinned,preference,learned=memory["categories"],model=model)
                         except RuntimeError:
                             actual_mode="offline"
-                            ai_warning="Ollama non ha completato la classificazione. Proposta generata con memoria e catalogo locale; le app sconosciute restano singole."
+                            ai_warning="Ollama could not finish, so the built-in list was used. Unknown apps stay out of folders."
                     elif mode=="external":
                         external=body.get("external")
                         if isinstance(external,dict) and "capture" not in external and "fingerprint" in external:
@@ -288,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
                         if "pages" in external:
                             strategy="thematic"
                             designed_pages=external["pages"]
-                            if not isinstance(designed_pages,list): raise ValueError("Pagine AI non valide.")
+                            if not isinstance(designed_pages,list): raise ValueError("Invalid AI pages.")
                     result=build_plan(current["layout"],pinned,assignments,strategy=strategy,
                                       favorites=favorites,learned=memory["categories"],external=mode=="external",designed_pages=designed_pages)
                     result["manual_favorites"]=manual_favorites
@@ -305,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                         save=lambda:preferences.update(favorites=quick,visible_ids=visible)
                     result=store_plan(current,result,pinned,preference,current["revision"],save)
             else:
-                self.respond({"error":"Funzione inesistente."},404); return
+                self.respond({"error":"Unknown function."},404); return
             self.respond(result)
         except Exception as exc:
             self.respond({"error":str(exc) or type(exc).__name__},400)
@@ -320,11 +324,42 @@ def open_desktop(url):
             if edge.is_file():
                 profile=Path(os.environ["LOCALAPPDATA"])/"HomePilot"/"EdgeProfile"
                 try:
-                    subprocess.Popen([str(edge),f"--app={url}",f"--user-data-dir={profile}","--no-first-run"])
-                    return
+                    return subprocess.Popen([str(edge),f"--app={url}",f"--user-data-dir={profile}","--no-first-run"])
                 except OSError:
                     pass
     webbrowser.open(url)
+
+def notify(text):
+    """The packaged app has no terminal, so important messages need a dialog."""
+    if FROZEN and sys.platform=="win32":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None,text,"HomePilot",0x40)
+    else: print(text,flush=True)
+
+def self_test():
+    """Used on the packaged app: every module needed to talk to an iPhone must load."""
+    from importlib import import_module
+    for name in ("lockdown","usbmux","services.springboard","services.installation_proxy"):
+        import_module("pymobiledevice3."+name)
+    asyncio.run(discover())
+    return 0 if all((WEB/f).is_file() for f in ("index.html","app.js","style.css","icon.png")) else 1
+
+def should_quit(silent_for,window_closed,is_applying):
+    """An open window checks in every few seconds; a minimized one may do so rarely."""
+    if is_applying: return False
+    return silent_for>(90 if window_closed else 600)
+
+def stop_with_window(server,window):
+    """Packaged app only: there is no terminal to close, so end with the window."""
+    global last_seen
+    previous=time.monotonic()
+    while True:
+        time.sleep(5)
+        now=time.monotonic()
+        if now-previous>30: last_seen=now  # the PC was asleep
+        previous=now
+        if should_quit(now-last_seen,window is not None and window.poll() is not None,applying):
+            server.shutdown(); return
 
 class LocalServer(ThreadingHTTPServer):
     # On Windows, prevent a second process from binding the same local port.
@@ -335,39 +370,42 @@ class LocalServer(ThreadingHTTPServer):
         super().server_bind()
 
 def main(argv=None):
-    parser=argparse.ArgumentParser(description="HomePilot, servizio locale.")
+    parser=argparse.ArgumentParser(description="HomePilot, iPhone Home Screen organizer.")
     parser.add_argument("--port",type=int,default=DEFAULT_PORT)
     parser.add_argument("--no-browser",action="store_true")
     parser.add_argument("--diagnose",action="store_true")
+    parser.add_argument("--self-test",action="store_true",help="check that the USB libraries are included")
     args=parser.parse_args(argv)
-    if not 1<=args.port<=65535: parser.error("Porta non valida.")
+    if not 1<=args.port<=65535: parser.error("Invalid port.")
     url=service_url(args.port)
+    if args.self_test: return self_test()
     if args.diagnose:
         health=probe(args.port)
-        print(f"HomePilot installato: {__version__}",flush=True)
-        print(f"Indirizzo locale: {url}",flush=True)
-        print(f"Servizio: {'ONLINE · '+health['version'] if health else 'OFFLINE / non raggiungibile'}",flush=True)
-        print("Rilevamento USB (senza pairing): "+json.dumps(asyncio.run(discover()),ensure_ascii=False),flush=True)
+        notify("\n".join((f"HomePilot {__version__}",f"Address: {url}",
+            "Service: "+("running, version "+health["version"] if health else "not running"),
+            "USB detection: "+json.dumps(asyncio.run(discover())))))
         return 0
     try:
         server=LocalServer(("127.0.0.1",args.port),Handler)
     except OSError:
         existing=probe(args.port)
-        print(startup_message(args.port,existing),flush=True)
         if existing and existing["version"]==__version__:
+            print(startup_message(args.port,existing),flush=True)
             if not args.no_browser: open_desktop(url)
             return 0
+        notify(startup_message(args.port,existing))
         return 1
     with server:
         print("HomePilot "+__version__+" · "+url,flush=True)
-        print("Lascia questo terminale aperto. Ctrl+C arresta il servizio.",flush=True)
+        print("Keep this window open while you use HomePilot. Press Ctrl+C to stop.",flush=True)
+        window=None
         if not args.no_browser:
-            try: open_desktop(url)
-            except Exception:
-                print("Impossibile aprire il browser. Apri manualmente "+url,flush=True)
+            try: window=open_desktop(url)
+            except Exception: notify("Could not open the window. Open this address in your browser: "+url)
+            if FROZEN: threading.Thread(target=stop_with_window,args=(server,window),daemon=True).start()
         try: server.serve_forever()
         except KeyboardInterrupt: pass
-    print("Servizio HomePilot arrestato.",flush=True)
+    print("HomePilot stopped.",flush=True)
     return 0
 
 if __name__=="__main__":

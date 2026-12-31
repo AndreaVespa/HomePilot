@@ -28,4 +28,4 @@ def verify_plan(plan,actual):
                 for (ident,page,folder),count in sorted(rows.items())]
     return {"matched":sum((expected&found).values()),"expected":sum(expected.values()),
             "missing":describe(missing),"unexpected":describe(added),"match":not missing and not added,
-            "scope":"Pagina, Dock e nome cartella; ordine esatto, widget, spazi e Libreria app non verificati."}
+            "scope":"Checks page, Dock and folder name. Exact order, widgets, gaps and the App Library are not checked."}

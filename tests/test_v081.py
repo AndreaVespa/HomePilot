@@ -19,20 +19,20 @@ except ImportError:
 
 RAW=[[],[icon("Wallet","demo.wallet"),icon("Satispay","demo.satispay"),
          icon("ChatGPT","demo.chatgpt"),icon("Claude","demo.claude"),icon("Maps","demo.maps")]]
-ASSIGNMENTS={"1.0":"Finanza","1.1":"Finanza","1.2":"AI","1.3":"AI","1.4":"Trasporti"}
+ASSIGNMENTS={"1.0":"Finance","1.1":"Finance","1.2":"AI","1.3":"AI","1.4":"Transport"}
 
 def payload(capture_id,second=False):
     return {"capture":capture_id,"assignments":ASSIGNMENTS,
             "favorites":["1.3"] if second else ["1.0"],
-            "pages":[{"title":"Nuova" if second else "Prima",
-                      "items":[{"folder":"Finanze","apps":["1.0","1.1"]},"1.3","1.2","1.4"] if second else ["1.0","1.1","1.2","1.3","1.4"]}]}
+            "pages":[{"title":"Second" if second else "First",
+                      "items":[{"folder":"Finance","apps":["1.0","1.1"]},"1.3","1.2","1.4"] if second else ["1.0","1.1","1.2","1.3","1.4"]}]}
 
 class ConsecutiveProposals(unittest.TestCase):
     def setUp(self):
         self.http=ThreadingHTTPServer(("127.0.0.1",0),server.Handler)
         self.origin=f"http://127.0.0.1:{self.http.server_port}"
         self.thread=threading.Thread(target=self.http.serve_forever,daemon=True);self.thread.start()
-        self.capture=server.capture(RAW,"DEMO · dati simulati")
+        self.capture=server.capture(RAW,"DEMO · sample data")
     def tearDown(self):
         self.http.shutdown();self.http.server_close();self.thread.join()
     def request(self,path,body=None):
@@ -50,9 +50,9 @@ class ConsecutiveProposals(unittest.TestCase):
         second=self.import_plan(payload(self.capture["capture_id"],True),first["manual_favorites"])
         self.assertGreater(second["revision"],first["revision"])
         self.assertEqual(second["favorites"],["1.2","1.3"])
-        self.assertEqual(second["visual"]["pages"][0][0]["name"],"Finanze")
+        self.assertEqual(second["visual"]["pages"][0][0]["name"],"Finance")
         self.assertEqual(self.request("session")["plan"],second)
-        self.assertEqual(second["visual"]["page_titles"],["Nuova"])
+        self.assertEqual(second["visual"]["page_titles"],["Second"])
         with self.assertRaises(urllib.error.HTTPError):
             self.import_plan(payload("old",True))
         self.assertEqual(self.request("session")["plan"],second)
@@ -62,14 +62,14 @@ class ConsecutiveProposals(unittest.TestCase):
         self.assertIn("Wallet",json.load(err.exception)["error"])
     def test_prompt_requests_verification_and_finances(self):
         prompt=external_prompt(self.capture,[],{},"test")
-        self.assertIn("scheda Apple App Store",prompt)
-        self.assertIn("cartella Finanze",prompt)
-        self.assertIn("cartella Salute",prompt)
-        self.assertIn("non inventare un'identità",prompt)
-    @unittest.skipUnless(shutil.which("node"),"Node opzionale per il test JS")
+        self.assertIn("Apple App Store page",prompt)
+        self.assertIn("Finance folder",prompt)
+        self.assertIn("Health folder",prompt)
+        self.assertIn("do not invent an identity",prompt)
+    @unittest.skipUnless(shutil.which("node"),"Node is optional")
     def test_javascript_import_handler(self):
         subprocess.run(["node",str(Path(__file__).with_name("test_external_import.js"))],check=True,capture_output=True,text=True)
-    @unittest.skipUnless(sync_playwright and (Path("/usr/lib/chromium/chromium").is_file() or os.environ.get("HOME_PILOT_TEST_BROWSER")),"Browser reale non disponibile (test UI opzionale)")
+    @unittest.skipUnless(sync_playwright and (Path("/usr/lib/chromium/chromium").is_file() or os.environ.get("HOME_PILOT_TEST_BROWSER")),"Optional browser test: no browser")
     def test_browser_paste_replaces_previous_visual(self):
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.environ.get("HOME_PILOT_TEST_BROWSER","/usr/lib/chromium/chromium"),headless=True,args=["--no-sandbox"])
@@ -80,19 +80,19 @@ class ConsecutiveProposals(unittest.TestCase):
                 page.locator("#mode").select_option("external")
                 page.locator("#strategy").select_option("balanced")
                 page.locator("#inventory summary").click()
-                page.get_by_role("checkbox",name="Accesso rapido ChatGPT").check()
+                page.get_by_role("checkbox",name="Favorite ChatGPT").check()
                 page.locator("#external-result").fill(json.dumps(payload(self.capture["capture_id"])))
-                expect(page.locator("#external-state")).to_contain_text("Proposta 1 applicata")
-                expect(page.locator("#theme-nav")).to_contain_text("Prima")
-                expect(page.get_by_role("checkbox",name="Accesso rapido Wallet")).not_to_be_checked()
-                expect(page.get_by_role("checkbox",name="Accesso rapido ChatGPT")).to_be_checked()
+                expect(page.locator("#external-state")).to_contain_text("Proposal 1 applied")
+                expect(page.locator("#theme-nav")).to_contain_text("First")
+                expect(page.get_by_role("checkbox",name="Favorite Wallet")).not_to_be_checked()
+                expect(page.get_by_role("checkbox",name="Favorite ChatGPT")).to_be_checked()
                 page.locator("#external-result").fill(json.dumps(payload(self.capture["capture_id"],True)))
-                expect(page.locator("#external-state")).to_contain_text("Proposta 2 applicata")
-                expect(page.locator("#theme-nav")).to_contain_text("Nuova")
-                expect(page.locator("#proposed-phone").get_by_role("button",name="Apri cartella Finanze")).to_be_visible()
+                expect(page.locator("#external-state")).to_contain_text("Proposal 2 applied")
+                expect(page.locator("#theme-nav")).to_contain_text("Second")
+                expect(page.locator("#proposed-phone").get_by_role("button",name="Apri Finance folder")).to_be_visible()
                 expect(page.locator("#proposed-phone").locator(".phone-app").filter(has_text="Wallet")).to_have_count(0)
                 page.locator("#external-result").fill(json.dumps(payload("wrong",True)))
-                expect(page.locator("#external-state")).to_contain_text("Non applicato")
-                expect(page.locator("#theme-nav")).to_contain_text("Nuova")
+                expect(page.locator("#external-state")).to_contain_text("Not applied")
+                expect(page.locator("#theme-nav")).to_contain_text("Second")
                 self.assertEqual(self.request("session")["plan"]["revision"],2)
             finally: browser.close()
